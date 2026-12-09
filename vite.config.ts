@@ -21,14 +21,6 @@ export default defineConfig({
         manualChunks: {
           'vendor-react':    ['react', 'react-dom', 'react-router'],
           'vendor-charts':   ['apexcharts', 'react-apexcharts'],
-          'vendor-calendar': [
-            '@fullcalendar/core',
-            '@fullcalendar/daygrid',
-            '@fullcalendar/timegrid',
-            '@fullcalendar/list',
-            '@fullcalendar/interaction',
-            '@fullcalendar/react',
-          ],
           'vendor-pdf':      ['jspdf', 'html2canvas-pro'],
           'vendor-dnd':      ['@dnd-kit/core', '@dnd-kit/sortable', '@dnd-kit/utilities'],
         },

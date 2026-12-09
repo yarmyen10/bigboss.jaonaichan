@@ -3,7 +3,6 @@ import { Link, useLocation } from "react-router";
 
 // Assume these icons are imported from an icon library
 import {
-  CalenderIcon,
   CatAnalyst,
   CatDocument,
   CatPortrait,
@@ -84,11 +83,6 @@ const navItems: NavItem[] = [
       { name: "RTS Shipping", path: "/jaonaichan/settings/rts-shipping", pro: false },
       { name: "Banner Management", path: "/jaonaichan/settings/banners", pro: false },
     ],
-  },
-  {
-    icon: <CalenderIcon />,
-    name: "Calendar",
-    path: "/calendar",
   },
   // {
   //   icon: <UserCircleIcon />,

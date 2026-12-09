@@ -27,7 +27,6 @@ const PromptPaySettings = lazy(() => import("./pages/Jaonaichan/PromptPaySetting
 const SocialLoginSettings = lazy(() => import("./pages/Jaonaichan/SocialLoginSettings"));
 const RtsShippingSettings = lazy(() => import("./pages/Jaonaichan/RtsShippingSettings"));
 const UserProfiles = lazy(() => import("./pages/UserProfiles"));
-const Calendar = lazy(() => import("./pages/Calendar"));
 const Blank = lazy(() => import("./pages/Blank"));
 const FormElements = lazy(() => import("./pages/Forms/FormElements"));
 const BasicTables = lazy(() => import("./pages/Tables/BasicTables"));
@@ -71,7 +70,6 @@ export default function App() {
 
               {/* Others Page */}
               <Route path="/profile" element={<UserProfiles />} />
-              <Route path="/calendar" element={<Calendar />} />
               <Route path="/blank" element={<Blank />} />
 
               {/* Forms */}
