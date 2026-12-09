@@ -1,5 +1,4 @@
-import { HelmetProvider, Helmet } from "react-helmet-async";
-
+// React 19 hoists <title>/<meta> into <head> by itself.
 const PageMeta = ({
   title,
   description,
@@ -7,14 +6,14 @@ const PageMeta = ({
   title: string;
   description: string;
 }) => (
-  <Helmet>
+  <>
     <title>{title}</title>
     <meta name="description" content={description} />
-  </Helmet>
+  </>
 );
 
 export const AppWrapper = ({ children }: { children: React.ReactNode }) => (
-  <HelmetProvider>{children}</HelmetProvider>
+  <>{children}</>
 );
 
 export default PageMeta;

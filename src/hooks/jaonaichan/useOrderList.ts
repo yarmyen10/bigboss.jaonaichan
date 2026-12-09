@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
-import { Order as OrderIF, OrderListResponse } from "../../interfaces/order.jaonaichan";
+import { Order as OrderIF } from "../../interfaces/order.jaonaichan";
 import { getOrders } from "../../services/jaonaichan";
 
 export const TAB_STATUS: Record<string, string | undefined> = {

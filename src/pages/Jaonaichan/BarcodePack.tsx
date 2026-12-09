@@ -5,7 +5,6 @@ import Button from '../../components/ui/button/Button';
 import Badge from '../../components/ui/badge/Badge';
 import DatePicker from '../../components/form/date-picker';
 import { Modal } from '../../components/ui/modal';
-import { CatShopping } from '../../icons';
 import BasicTableOne, { BasicTableColumn } from '../../components/tables/BasicTables/BasicTableOne';
 import OrderDetails from '../../components/jaonaichan/OrderDetails';
 import {
