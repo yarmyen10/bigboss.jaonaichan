@@ -42,6 +42,23 @@ export interface ProductImage {
 }
 
 /** One product as the form holds it (GET /products/:id and the answer of POST / PUT). */
+export interface ProductAttribute {
+  name: string;
+  values: string[];
+}
+
+export interface ProductVariation {
+  /** the saved variation (orders and barcodes use it) · null = a new one */
+  id: number | null;
+  /** one value per attribute, in the attributes' order */
+  values: string[];
+  /** numbers as text, "" = none */
+  price: string;
+  qty: string;
+  /** false = off sale (the variation stays) */
+  enabled: boolean;
+}
+
 export interface ProductDetail {
   id: number;
   type: ProductType;
@@ -53,8 +70,12 @@ export interface ProductDetail {
   /** the SKU */
   code: string;
   name: string;
-  /** only "simple" can be saved here; Variable is edited in wp-admin until phase 3 */
   dataType: "simple" | "variable" | "other";
+  /** false = this product is built in a way the form cannot show (shop-wide attributes, an "Any" variation, another type): edit it in wp-admin */
+  editable: boolean;
+  /** Variable only: what makes the variations, and one row per variation that fits (switched-off ones too) */
+  attributes: ProductAttribute[];
+  variations: ProductVariation[];
   /** numbers as text, "" = none */
   regularPrice: string;
   salePrice: string;
@@ -72,8 +93,8 @@ export interface ProductDetail {
 }
 
 /** What a save sends: the same keys, the images as attachment ids. */
-export type ProductInput = Omit<ProductDetail, "id" | "image" | "gallery" | "conflict" | "editUrl" | "dataType"> & {
-  dataType: "simple";
+export type ProductInput = Omit<ProductDetail, "id" | "image" | "gallery" | "conflict" | "editUrl" | "dataType" | "editable"> & {
+  dataType: "simple" | "variable";
   image: number | null;
   gallery: number[];
 };

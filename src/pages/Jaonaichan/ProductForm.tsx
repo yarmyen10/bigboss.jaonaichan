@@ -7,15 +7,17 @@ import DescriptionEditor from "../../components/form/DescriptionEditor";
 import Checkbox from "../../components/form/input/Checkbox";
 import Input from "../../components/form/input/InputField";
 import Label from "../../components/form/Label";
+import { comboKey, completeAttrs, fromSaved, shownRows, toSaved, type AttrDraft, type VariationDraft } from "../../components/form/variations";
+import VariationsEditor from "../../components/form/VariationsEditor";
 import Badge from "../../components/ui/badge/Badge";
 import Button from "../../components/ui/button/Button";
 import { CatIcon, DogIcon } from "../../components/ui/PetIcons";
 import type { PetType, ProductDetail, ProductImage, ProductInput, ProductOptions, ProductSaved, ProductSaveResponse, ProductType } from "../../interfaces/product.jaonaichan";
 import { checkProductSku, createProduct, getProduct, getProductOptions, updateProduct, uploadProductImage } from "../../services/jaonaichan";
 
-// Create / edit ONE Simple product. Spec: vault Specs/2026-12-09-product-management.md (phase 2). Designer's package: product-form.html / product-form.js on the Trello card.
-// Variable products are phase 3 (the server refuses them with 422 not_simple), Duplicate is phase 4: here a Variable product only gets a link to wp-admin.
-// What the server does with these fields (type → category + rts tag, Active, SKU, images) is in the header of the theme's src/api/products_api.php.
+// Create / edit ONE product, Simple or Variable. Spec: vault Specs/2026-12-09-product-management.md (phases 2 and 3). Designer's package: product-form.html / product-form.js on the Trello card.
+// The kind is chosen once, at creation. A product the form cannot show (the server says editable: false) only gets a link to wp-admin. Duplicate is phase 4.
+// What the server does with these fields (type → category + rts tag, Active, SKU, images, variations) is in the header of the theme's src/api/products_api.php.
 
 const LIST = "/jaonaichan/products";
 const ACCEPT = ["image/png", "image/jpeg", "image/webp"];
@@ -30,39 +32,45 @@ const PRICE_MSG = "ราคาต้องเป็นตัวเลข ไม
 const SKU_TAKEN = "รหัสสินค้านี้ถูกใช้งานแล้ว กรุณาใช้รหัสอื่น";
 const PET_LABEL: Record<PetType, string> = { cat: "แมว", dog: "หมา", both: "หมาและแมว" };
 
-type Form = Omit<ProductInput, "dataType" | "image" | "gallery"> & { image: ProductImage | null; gallery: ProductImage[] };
-type Field = "type" | "round" | "pet" | "tags" | "code" | "name" | "regularPrice" | "salePrice" | "stockQty" | "image" | "gallery";
+type Form = Omit<ProductInput, "image" | "gallery" | "attributes" | "variations"> & { image: ProductImage | null; gallery: ProductImage[]; attributes: AttrDraft[]; variations: VariationDraft[] };
+type Field = "type" | "round" | "pet" | "tags" | "code" | "name" | "regularPrice" | "salePrice" | "stockQty" | "attributes" | "variations" | "image" | "gallery";
 type Errors = Partial<Record<Field, string>>;
 type Notice = { kind: "saved" | "error"; text: string } | null;
 
 /** page order: the first one with an error is where the screen goes */
-const ORDER: Field[] = ["type", "round", "pet", "tags", "code", "name", "regularPrice", "salePrice", "stockQty", "image", "gallery"];
+const ORDER: Field[] = ["type", "round", "pet", "tags", "code", "name", "regularPrice", "salePrice", "stockQty", "attributes", "variations", "image", "gallery"];
 const FIELD_ID: Record<Field, string> = {
   type: "product-type", round: "product-round", pet: "product-pet", tags: "product-tag-input", code: "product-code", name: "product-name",
-  regularPrice: "product-regular-price", salePrice: "product-sale-price", stockQty: "product-stock-qty", image: "product-image", gallery: "product-gallery",
+  regularPrice: "product-regular-price", salePrice: "product-sale-price", stockQty: "product-stock-qty", attributes: "product-attributes", variations: "product-variations",
+  image: "product-image", gallery: "product-gallery",
 };
 
 // ─── form values ─────────────────────────────────────────────────────────────
 
 /** a new product starts as a Pre Order of the newest round for cats (the common case); the server wants a type, a round and a pet even for a draft */
 const blank = (o: ProductOptions): Form => ({
-  type: "preorder", round: o.rounds[0]?.id ?? null, pet: "cat", tags: [], code: "", name: "", regularPrice: "", salePrice: "",
-  stockManaged: true, stockQty: "", description: "", image: null, gallery: [], status: "draft", active: false,
+  type: "preorder", round: o.rounds[0]?.id ?? null, pet: "cat", tags: [], code: "", name: "", dataType: "simple", regularPrice: "", salePrice: "",
+  stockManaged: true, stockQty: "", attributes: [], variations: [], description: "", image: null, gallery: [], status: "draft", active: false,
 });
 
 const fromDetail = (d: ProductDetail): Form => ({
-  type: d.type, round: d.round, pet: d.pet, tags: d.tags, code: d.code, name: d.name, regularPrice: d.regularPrice, salePrice: d.salePrice,
-  stockManaged: d.stockManaged, stockQty: d.stockQty, description: d.description, image: d.image, gallery: d.gallery, status: d.status, active: d.active,
+  type: d.type, round: d.round, pet: d.pet, tags: d.tags, code: d.code, name: d.name, dataType: d.dataType === "variable" ? "variable" : "simple", regularPrice: d.regularPrice, salePrice: d.salePrice,
+  stockManaged: d.stockManaged, stockQty: d.stockQty, ...fromSaved(d.attributes ?? [], d.variations ?? []), description: d.description, image: d.image, gallery: d.gallery, status: d.status, active: d.active,
 });
 
-const toInput = (f: Form): ProductInput => ({
-  ...f,
-  dataType: "simple",
-  round: f.type === "preorder" ? f.round : null,
-  stockQty: f.stockManaged ? f.stockQty : "",
-  image: f.image?.id ?? null,
-  gallery: f.gallery.map(g => g.id),
-});
+const toInput = (f: Form): ProductInput => {
+  const variable = f.dataType === "variable";
+  return {
+    ...f,
+    round: f.type === "preorder" ? f.round : null,
+    regularPrice: variable ? "" : f.regularPrice,
+    salePrice: variable ? "" : f.salePrice,
+    stockQty: !variable && f.stockManaged ? f.stockQty : "",
+    ...(variable ? toSaved(f.attributes, f.variations, f.stockManaged) : { attributes: [], variations: [] }),
+    image: f.image?.id ?? null,
+    gallery: f.gallery.map(g => g.id),
+  };
+};
 
 const isSaved = (r: ProductSaveResponse): r is ProductSaved => (r as ProductSaved).success === true;
 
@@ -72,17 +80,41 @@ function validate(f: Form, publish: boolean, skuTaken: boolean, o: ProductOption
   if (!f.name.trim()) e.name = publish ? "กรุณากรอกชื่อสินค้า" : "กรุณากรอกชื่อสินค้าก่อนบันทึกฉบับร่าง";
   if (f.type === "preorder" && !f.round) e.round = "เลือกรอบพรีออเดอร์";
   if (f.type === "ready" && !o.ready) e.type = "ยังไม่มีหมวด Ready to ship ใน WooCommerce (สร้างใน wp-admin ก่อน)";
+  if (publish) {
+    if (!f.tags.length) e.tags = "กรุณาเพิ่มอย่างน้อย 1 แท็กสินค้า";
+    if (!f.code.trim()) e.code = "กรุณากรอกรหัสสินค้า";
+    else if (skuTaken) e.code = SKU_TAKEN;
+  }
+  if (f.dataType === "variable") return { ...e, ...variationErrors(f, publish) };
   const regular = f.regularPrice.trim(), sale = f.salePrice.trim(), qty = f.stockQty.trim();
   if (regular && !PRICE_RE.test(regular)) e.regularPrice = PRICE_MSG;
   if (sale && !PRICE_RE.test(sale)) e.salePrice = PRICE_MSG;
   else if (sale && !e.regularPrice && Number(sale) >= Number(regular || 0)) e.salePrice = "ราคาลดต้องน้อยกว่าราคาปกติ (กรอกราคาปกติก่อน)";   // WooCommerce would quietly drop it
   if (f.stockManaged && qty && !QTY_RE.test(qty)) e.stockQty = "จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม";
   if (publish) {
-    if (!f.tags.length) e.tags = "กรุณาเพิ่มอย่างน้อย 1 แท็กสินค้า";
-    if (!f.code.trim()) e.code = "กรุณากรอกรหัสสินค้า";
-    else if (skuTaken) e.code = SKU_TAKEN;
     if (!regular) e.regularPrice ??= "กรุณากรอก Regular price";
     if (f.stockManaged && !qty) e.stockQty ??= "กรุณากรอกจำนวนคงเหลือ";
+  }
+  return e;
+}
+
+/** the server's read_variations + publish rules */
+function variationErrors(f: Form, publish: boolean): Errors {
+  const e: Errors = {};
+  const typed = f.attributes.filter(a => a.name.trim() || a.values.length);
+  const complete = completeAttrs(f.attributes);
+  const rows = shownRows(f.attributes, f.variations);
+  if (typed.some(a => !a.name.trim() || !a.values.length)) e.attributes = "Attribute ต้องมีชื่อ และมีค่าอย่างน้อย 1 ค่า";
+  else if (new Set(typed.map(a => a.name.trim().toLowerCase())).size !== typed.length) e.attributes = "ชื่อ Attribute ซ้ำกัน";
+  else if (typed.some(a => /[|<>]/.test(a.name + a.values.join("")))) e.attributes = "ห้ามใช้เครื่องหมาย | < > ในชื่อหรือค่า";
+  if (new Set(rows.map(r => comboKey(r.combo, complete))).size !== rows.length) e.variations = "มีตัวเลือกซ้ำกัน";
+  else if (rows.some(r => r.price.trim() && !PRICE_RE.test(r.price.trim()))) e.variations = PRICE_MSG;
+  else if (f.stockManaged && rows.some(r => r.qty.trim() && !QTY_RE.test(r.qty.trim()))) e.variations = "จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม";
+  if (publish) {
+    const onSale = rows.filter(r => r.enabled && r.price.trim());
+    if (!complete.length) e.attributes ??= "กรุณาเพิ่ม Attribute อย่างน้อย 1 รายการพร้อม Value";
+    if (!onSale.length) e.variations ??= "กรุณา Generate หรือเพิ่ม Variation อย่างน้อย 1 รายการพร้อมราคา";
+    else if (f.stockManaged && onSale.some(r => !r.qty.trim())) e.variations ??= "กรอกจำนวนคงเหลือของตัวเลือกที่เปิดขายให้ครบ";
   }
   return e;
 }
@@ -303,18 +335,22 @@ function FormView({ id, options, detail }: ViewProps) {
 
   const title = isNew ? "เพิ่มสินค้าใหม่" : "แก้ไขสินค้า";
   const active = published && form.active;
+  const variable = form.dataType === "variable";
   const price = form.regularPrice.trim();
+  const prices = shownRows(form.attributes, form.variations).filter(r => r.enabled && PRICE_RE.test(r.price.trim())).map(r => Number(r.price));
+  const low = Math.min(...prices), high = Math.max(...prices);
   const summary: [string, string][] = [
     ["สัตว์เลี้ยง", PET_LABEL[form.pet]],
     ["แท็กสินค้า", form.tags.length ? String(form.tags.length) : "—"],
-    ["รูปแบบสินค้า", "Simple Product"],
-    ["ราคา", price ? `฿${price}` : "—"],
+    ["รูปแบบสินค้า", variable ? "Variable Product" : "Simple Product"],
+    variable ? ["ช่วงราคา", !prices.length ? "—" : low === high ? `฿${low}` : `฿${low}–${high}`] : ["ราคา", price ? `฿${price}` : "—"],
     ["รูปภาพ", String((form.image ? 1 : 0) + form.gallery.length)],
   ];
+  const setKind = (dataType: Form["dataType"]) => set({ dataType }, ["regularPrice", "salePrice", "stockQty", "attributes", "variations"]);
 
   return (
     <>
-      <PageMeta title={`${title} | Jaonaichan Admin`} description="Create or edit a Simple product" />
+      <PageMeta title={`${title} | Jaonaichan Admin`} description="Create or edit a product" />
       <PageBreadcrumb pageTitle={title} />
       {saving && <PageSpinner />}
 
@@ -459,17 +495,17 @@ function FormView({ id, options, detail }: ViewProps) {
               <Group>
                 <Caption id="product-kind-caption" req>รูปแบบสินค้า</Caption>
                 <div role="group" aria-labelledby="product-kind-caption" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Choice on onClick={() => undefined}>
+                  <Choice on={!variable} disabled={!isNew && variable} onClick={() => setKind("simple")}>
                     <p className="font-bold">Simple Product</p><p className="text-xs opacity-75">สินค้ามีราคาและสต๊อกเดียว ไม่มีตัวเลือกย่อย</p>
                   </Choice>
-                  <Choice on={false} disabled onClick={() => undefined}>
+                  <Choice on={variable} disabled={!isNew && !variable} onClick={() => setKind("variable")}>
                     <p className="font-bold">Variable Product</p><p className="text-xs opacity-75">มีตัวเลือกย่อย เช่น รสชาติ/ขนาด ที่ราคาหรือสต๊อกต่างกัน</p>
                   </Choice>
                 </div>
-                <Hint>สินค้าแบบ Variable ยังสร้างและแก้ในหน้านี้ไม่ได้ (เฟสถัดไป) — ใช้ wp-admin ไปก่อน</Hint>
+                {!isNew && <Hint>เปลี่ยนรูปแบบสินค้าที่สร้างแล้วไม่ได้</Hint>}
               </Group>
 
-              <Group>
+              {!variable && <Group>
                 <p className="mb-3 text-xs font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">General</p>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <div>
@@ -493,22 +529,33 @@ function FormView({ id, options, detail }: ViewProps) {
                     {errors.salePrice ? <Err>{errors.salePrice}</Err> : <Hint>เว้นว่างไว้หากไม่มีการลดราคา</Hint>}
                   </div>
                 </div>
-              </Group>
+              </Group>}
 
               <Group>
                 <p className="mb-3 text-xs font-bold uppercase tracking-wide text-gray-500 dark:text-gray-400">Inventory</p>
                 <div className="[&>label]:min-h-10">{/* the whole row is the tap target, 40px tall */}
                   <Checkbox id="product-stock-managed" label="จัดการสต๊อกสินค้า (Stock management)" checked={form.stockManaged} onChange={on => set({ stockManaged: on }, ["stockQty"])} />
                 </div>
-                {form.stockManaged && (
+                {form.stockManaged && !variable && (
                   <div className="mt-3 max-w-56">
                     <Label htmlFor={FIELD_ID.stockQty}>Quantity (จำนวนคงเหลือ)<Req /></Label>
                     <Input id={FIELD_ID.stockQty} value={form.stockQty} placeholder="0" error={!!errors.stockQty} onChange={e => set({ stockQty: e.target.value }, ["stockQty"])} />
                   </div>
                 )}
                 <Err>{errors.stockQty}</Err>
-                <Hint>{form.stockManaged ? "ระบบจะตัดจำนวนสต๊อกอัตโนมัติเมื่อมีคำสั่งซื้อ" : "สินค้านี้จะเปิดขายแบบ Pre Order — รับคำสั่งซื้อได้โดยไม่ตัดสต๊อก"}</Hint>
+                <Hint>{!form.stockManaged ? "สินค้านี้จะเปิดขายแบบ Pre Order — รับคำสั่งซื้อได้โดยไม่ตัดสต๊อก" : variable ? "กรอกจำนวนคงเหลือในแต่ละ Variation — ระบบตัดสต๊อกอัตโนมัติเมื่อมีคำสั่งซื้อ" : "ระบบจะตัดจำนวนสต๊อกอัตโนมัติเมื่อมีคำสั่งซื้อ"}</Hint>
               </Group>
+
+              {variable && (
+                <VariationsEditor
+                  key={resetKey}
+                  attributes={form.attributes}
+                  variations={form.variations}
+                  stockManaged={form.stockManaged}
+                  errors={errors}
+                  onChange={patch => set(patch, ["attributes", "variations"])}
+                />
+              )}
             </Card>
 
             <Card title="รายละเอียดสินค้า">
@@ -612,7 +659,7 @@ type Phase =
   | { kind: "loading" }
   | { kind: "failed" }
   | { kind: "missing" }
-  | { kind: "variable"; detail: ProductDetail }
+  | { kind: "locked"; detail: ProductDetail }
   | { kind: "ready"; options: ProductOptions; detail: ProductDetail | null };
 
 function ProductFormLoader({ id }: { id: number | null }) {
@@ -629,7 +676,8 @@ function ProductFormLoader({ id }: { id: number | null }) {
       if (!opt.success || !opt.data) throw new Error("options");
       if (res === null) return setPhase({ kind: "ready", options: opt.data, detail: null });
       if (!isSaved(res)) return setPhase({ kind: res.data?.status === 404 ? "missing" : "failed" });
-      setPhase(res.data.dataType === "simple" ? { kind: "ready", options: opt.data, detail: res.data } : { kind: "variable", detail: res.data });
+      const canEdit = res.data.dataType === "simple" || res.data.editable === true;
+      setPhase(canEdit ? { kind: "ready", options: opt.data, detail: res.data } : { kind: "locked", detail: res.data });
     } catch (err) {
       if (import.meta.env.DEV) console.error(err);
       if (alive.current) setPhase({ kind: "failed" });
@@ -642,10 +690,10 @@ function ProductFormLoader({ id }: { id: number | null }) {
   const title = id === null ? "เพิ่มสินค้าใหม่" : "แก้ไขสินค้า";
   return (
     <>
-      <PageMeta title={`${title} | Jaonaichan Admin`} description="Create or edit a Simple product" />
+      <PageMeta title={`${title} | Jaonaichan Admin`} description="Create or edit a product" />
       <PageBreadcrumb pageTitle={title} />
       <div className="space-y-6">
-        {phase.kind === "loading" && <p className="py-12 text-center text-sm text-gray-400">กำลังโหลดข้อมูลสินค้า…</p>}
+        {phase.kind === "loading" &&<p className="py-12 text-center text-sm text-gray-400">กำลังโหลดข้อมูลสินค้า…</p>}
         {phase.kind === "failed" && (
           <div className="py-12 text-center">
             <p className="mb-4 text-sm text-error-600">โหลดข้อมูลไม่สำเร็จ</p>
@@ -659,11 +707,11 @@ function ProductFormLoader({ id }: { id: number | null }) {
             <Link to={LIST} className="text-sm font-medium text-brand-500 underline">กลับไปรายการสินค้า</Link>
           </div>
         )}
-        {phase.kind === "variable" && (
+        {phase.kind === "locked" && (
           <section className="rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6">
             <h3 className="font-semibold text-gray-800 dark:text-white/90">{phase.detail.name}</h3>
             <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
-              สินค้านี้เป็นแบบ {phase.detail.dataType === "variable" ? "Variable (มีตัวเลือกย่อย)" : "ที่ไม่ใช่ Simple"} — หน้านี้แก้ได้เฉพาะสินค้า Simple ไปก่อน (Variable จะมาในเฟสถัดไป) ให้แก้ใน wp-admin
+              {phase.detail.dataType === "variable" ? "สินค้านี้ตั้งตัวเลือกไว้แบบที่หน้านี้ยังแก้ไม่ได้ (เช่น ใช้ Attribute กลางของร้าน หรือตัวเลือกแบบ Any)" : "สินค้านี้ไม่ใช่แบบ Simple หรือ Variable"} — ให้แก้ใน wp-admin
             </p>
             <div className="mt-4 flex flex-wrap gap-3">
               {phase.detail.editUrl && <a href={phase.detail.editUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center justify-center rounded-lg bg-brand-500 px-4 py-3 text-sm text-white shadow-theme-xs hover:bg-brand-600">เปิดใน wp-admin</a>}
