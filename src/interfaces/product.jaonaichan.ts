@@ -97,6 +97,8 @@ export type ProductInput = Omit<ProductDetail, "id" | "image" | "gallery" | "con
   dataType: "simple" | "variable";
   image: number | null;
   gallery: number[];
+  /** create only: the product this one is a copy of (the server takes from it what the form does not show) */
+  copyFrom?: number;
 };
 
 export interface ProductOptions {

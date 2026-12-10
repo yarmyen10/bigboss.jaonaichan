@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import PageBreadcrumb from "../../components/common/PageBreadCrumb";
 import PageMeta from "../../components/common/PageMeta";
 import PageSpinner from "../../components/common/PageSpinner";
@@ -16,7 +16,7 @@ import type { PetType, ProductDetail, ProductImage, ProductInput, ProductOptions
 import { checkProductSku, createProduct, getProduct, getProductOptions, updateProduct, uploadProductImage } from "../../services/jaonaichan";
 
 // Create / edit ONE product, Simple or Variable. Spec: vault Specs/2026-12-09-product-management.md (phases 2 and 3). Designer's package: product-form.html / product-form.js on the Trello card.
-// The kind is chosen once, at creation. A product the form cannot show (the server says editable: false) only gets a link to wp-admin. Duplicate is phase 4.
+// The kind is chosen once, at creation. A product the form cannot show (the server says editable: false) only gets a link to wp-admin. Duplicate = new?copy=id (phase 4).
 // What the server does with these fields (type → category + rts tag, Active, SKU, images, variations) is in the header of the theme's src/api/products_api.php.
 
 const LIST = "/jaonaichan/products";
@@ -57,6 +57,12 @@ const fromDetail = (d: ProductDetail): Form => ({
   type: d.type, round: d.round, pet: d.pet, tags: d.tags, code: d.code, name: d.name, dataType: d.dataType === "variable" ? "variable" : "simple", regularPrice: d.regularPrice, salePrice: d.salePrice,
   stockManaged: d.stockManaged, stockQty: d.stockQty, ...fromSaved(d.attributes ?? [], d.variations ?? []), description: d.description, image: d.image, gallery: d.gallery, status: d.status, active: d.active,
 });
+
+/** "duplicate": the source, minus what must be the copy's own — no SKU, no stock count, new variations, always a draft */
+const copyOf = (d: ProductDetail): Form => {
+  const f = fromDetail(d);
+  return { ...f, name: `${f.name} (สำเนา)`, code: "", stockQty: "", variations: f.variations.map(v => ({ ...v, id: null, qty: "" })), status: "draft", active: false };
+};
 
 const toInput = (f: Form): ProductInput => {
   const variable = f.dataType === "variable";
@@ -198,10 +204,11 @@ function FormView({ id, options, detail }: ViewProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const flash = (location.state as { saved?: string } | null)?.saved ?? "";   // set by the create that brought us here
-  const [form, setForm] = useState<Form>(() => (detail ? fromDetail(detail) : blank(options)));
+  const source = id === null ? detail : null;   // a new product with a detail = a copy of it
+  const [form, setForm] = useState<Form>(() => (source ? copyOf(source) : detail ? fromDetail(detail) : blank(options)));
   const [base, setBase] = useState(() => JSON.stringify(form));   // the form as it was loaded / last saved: "changed" is measured against it
   const [savedCode, setSavedCode] = useState(form.code);
-  const [conflict, setConflict] = useState(detail?.conflict ?? null);
+  const [conflict, setConflict] = useState(source ? null : detail?.conflict ?? null);
   const [resetKey, setResetKey] = useState(0);
   const [errors, setErrors] = useState<Errors>({});
   const [notice, setNotice] = useState<Notice>(flash ? { kind: "saved", text: flash } : null);
@@ -312,7 +319,7 @@ function FormView({ id, options, detail }: ViewProps) {
     setSaving(true);
     setNotice(null);
     try {
-      const res = id === null ? await createProduct(toInput(next)) : await updateProduct(id, toInput(next));
+      const res = id === null ? await createProduct({ ...toInput(next), copyFrom: source?.id }) : await updateProduct(id, toInput(next));
       if (!isSaved(res)) return refuse(res.data?.fields ? fromServer(res.data.fields) : {}, false, res.message);
       const text = publish ? (was ? "บันทึกการอัปเดตเรียบร้อยแล้ว" : "เผยแพร่สินค้าเรียบร้อยแล้ว") : "บันทึกฉบับร่างเรียบร้อยแล้ว";
       if (id === null) { navigate(`${LIST}/${res.data.id}`, { replace: true, state: { saved: text } }); return; }   // the new product opens as an edit page, like the designer's note
@@ -333,7 +340,7 @@ function FormView({ id, options, detail }: ViewProps) {
     }
   };
 
-  const title = isNew ? "เพิ่มสินค้าใหม่" : "แก้ไขสินค้า";
+  const title = source ? "ทำสำเนาสินค้า" : isNew ? "เพิ่มสินค้าใหม่" : "แก้ไขสินค้า";
   const active = published && form.active;
   const variable = form.dataType === "variable";
   const price = form.regularPrice.trim();
@@ -482,6 +489,7 @@ function FormView({ id, options, detail }: ViewProps) {
                 <Label htmlFor={FIELD_ID.code}>รหัสสินค้า (SKU / Product Code)<Req /></Label>
                 <Input id={FIELD_ID.code} className="max-w-xs" value={form.code} placeholder="เช่น PF-009" error={!!errors.code || taken} onChange={e => set({ code: e.target.value }, ["code"])} />
                 <Err>{errors.code ?? (taken ? SKU_TAKEN : undefined)}</Err>
+                {source?.code && <Hint>รหัสสินค้าต้นฉบับคือ {source.code} — กรุณาตั้งรหัสใหม่ที่ไม่ซ้ำ</Hint>}
               </Group>
 
               <Group>
@@ -662,16 +670,17 @@ type Phase =
   | { kind: "locked"; detail: ProductDetail }
   | { kind: "ready"; options: ProductOptions; detail: ProductDetail | null };
 
-function ProductFormLoader({ id }: { id: number | null }) {
-  const [phase, setPhase] = useState<Phase>(id !== null && !Number.isSafeInteger(id) ? { kind: "missing" } : { kind: "loading" });
+function ProductFormLoader({ id, copy }: { id: number | null; copy: number | null }) {
+  const wanted = id ?? copy;   // the product to read: the one being edited, or the one being copied
+  const [phase, setPhase] = useState<Phase>(wanted !== null && !Number.isSafeInteger(wanted) ? { kind: "missing" } : { kind: "loading" });
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const load = useCallback(async () => {
-    if (id !== null && !Number.isSafeInteger(id)) return;
+    if (wanted !== null && !Number.isSafeInteger(wanted)) return;
     setPhase({ kind: "loading" });
     try {
-      const [opt, res] = await Promise.all([getProductOptions(), id === null ? Promise.resolve(null) : getProduct(id)]);
+      const [opt, res] = await Promise.all([getProductOptions(), wanted === null ? Promise.resolve(null) : getProduct(wanted)]);
       if (!alive.current) return;
       if (!opt.success || !opt.data) throw new Error("options");
       if (res === null) return setPhase({ kind: "ready", options: opt.data, detail: null });
@@ -682,12 +691,12 @@ function ProductFormLoader({ id }: { id: number | null }) {
       if (import.meta.env.DEV) console.error(err);
       if (alive.current) setPhase({ kind: "failed" });
     }
-  }, [id]);
+  }, [wanted]);
   useEffect(() => { void load(); }, [load]);
 
   if (phase.kind === "ready") return <FormView id={id} options={phase.options} detail={phase.detail} />;
 
-  const title = id === null ? "เพิ่มสินค้าใหม่" : "แก้ไขสินค้า";
+  const title = copy !== null ? "ทำสำเนาสินค้า" : id === null ? "เพิ่มสินค้าใหม่" : "แก้ไขสินค้า";
   return (
     <>
       <PageMeta title={`${title} | Jaonaichan Admin`} description="Create or edit a product" />
@@ -724,8 +733,12 @@ function ProductFormLoader({ id }: { id: number | null }) {
   );
 }
 
-/** /jaonaichan/products/new and /jaonaichan/products/:id — keyed by the id so a create that lands on its edit page starts clean */
+const toId = (s: string) => (/^\d+$/.test(s) ? Number(s) : Number.NaN);
+
+/** /jaonaichan/products/new (?copy=id = a copy of that product) and /jaonaichan/products/:id — keyed so a create that lands on its edit page starts clean */
 export default function ProductFormPage() {
   const { id } = useParams();
-  return <ProductFormLoader key={id ?? "new"} id={id === undefined ? null : /^\d+$/.test(id) ? Number(id) : Number.NaN} />;
+  const [params] = useSearchParams();
+  const copy = id === undefined ? params.get("copy") : null;
+  return <ProductFormLoader key={id ?? `new-${copy ?? ""}`} id={id === undefined ? null : toId(id)} copy={copy === null ? null : toId(copy)} />;
 }

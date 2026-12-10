@@ -12,7 +12,7 @@ import { AlertModal } from "../../components/ui/modal/AlertModal";
 import { ModalBody, ModalFooter, ModalHeader, ModalPanel } from "../../components/ui/modal/ModalSections";
 import { CatIcon, DogIcon } from "../../components/ui/PetIcons";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "../../components/ui/table";
-import { AlertIcon, DownloadIcon, PencilIcon, PlusIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
+import { AlertIcon, CopyIcon, DownloadIcon, PencilIcon, PlusIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
 import type { PetType, Product, ProductType } from "../../interfaces/product.jaonaichan";
 import { deleteProduct, getProducts } from "../../services/jaonaichan";
 
@@ -138,16 +138,17 @@ function DeleteButton({ p, onClick }: { p: Product; onClick: () => void }) {
   );
 }
 
-/** edit (phase 2) next to delete; the pencil is a link, so "open in a new tab" works */
+const ROW_LINK = "flex size-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/[0.05]";
+
+/** edit, duplicate, delete; the first two are links, so "open in a new tab" works */
 function RowActions({ p, onDelete }: { p: Product; onDelete: () => void }) {
   return (
     <div className="flex shrink-0 items-center justify-end">
-      <Link
-        to={`/jaonaichan/products/${p.id}`}
-        aria-label={`แก้ไขสินค้า ${p.name}`}
-        className="flex size-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/[0.05]"
-      >
+      <Link to={`/jaonaichan/products/${p.id}`} aria-label={`แก้ไขสินค้า ${p.name}`} className={ROW_LINK}>
         <PencilIcon className="size-5" />
+      </Link>
+      <Link to={`/jaonaichan/products/new?copy=${p.id}`} aria-label={`ทำสำเนาสินค้า ${p.name}`} title="ทำสำเนา" className={ROW_LINK}>
+        <CopyIcon className="size-5" />
       </Link>
       <DeleteButton p={p} onClick={onDelete} />
     </div>
@@ -361,7 +362,7 @@ export default function ProductManagement() {
 
         <p className="text-theme-xs text-gray-500 dark:text-gray-400">
           เคล็ดลับ: ฉบับร่างไม่แสดงบนหน้าร้านเสมอ ส่วนสินค้าที่เผยแพร่แล้วแต่ "ซ่อนจากหน้าร้าน" จะไม่ขึ้นใน Shop / หมวด / ค้นหา ·
-          ประเภท Ready to Ship ดูจากแท็ก rts (ตัวเดียวกับที่ระบบบิลใช้แยกออเดอร์) ถ้าขึ้น "แท็กกับหมวดไม่ตรงกัน" แปลว่าหน้า Shop (ดูจากหมวด) กับบิล (ดูจากแท็ก) มองสินค้านี้ไม่ตรงกัน ให้กดแก้ไขแล้วบันทึก ระบบจัดหมวดกับแท็กให้ตรงกับประเภทที่เลือก (สินค้า Variable แก้ใน wp-admin) ·
+          ประเภท Ready to Ship ดูจากแท็ก rts (ตัวเดียวกับที่ระบบบิลใช้แยกออเดอร์) ถ้าขึ้น "แท็กกับหมวดไม่ตรงกัน" แปลว่าหน้า Shop (ดูจากหมวด) กับบิล (ดูจากแท็ก) มองสินค้านี้ไม่ตรงกัน ให้กดแก้ไขแล้วบันทึก ระบบจัดหมวดกับแท็กให้ตรงกับประเภทที่เลือก ·
           ลบ = ย้ายไปถังขยะ กู้คืนได้ที่ wp-admin → สินค้า → ถังขยะ
         </p>
       </div>
