@@ -52,6 +52,7 @@ const navItems: NavItem[] = [
     icon: <CatShipping />,
     name: "Jaonaichan - Inventory",
     subItems: [
+      { name: "การจัดการสินค้า", path: "/jaonaichan/products", pro: false },
       { name: "Pack Order", path: "/barcode-pack", pro: false },
       { name: "Barcode Import", path: "/barcode-import", pro: false },
       { name: "Barcode Management", path: "/barcode-management", pro: false },

@@ -4,6 +4,7 @@ import type { DashboardStats } from '../interfaces/dashboard.jaonaichan';
 import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../interfaces/profile.jaonaichan";
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
 import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse } from "../interfaces/banner.jaonaichan";
+import type { ProductDeleteResponse, ProductListResponse } from "../interfaces/product.jaonaichan";
 
 export interface GetOrdersParams {
     page?: number;
@@ -563,4 +564,14 @@ export async function uploadBannerImage(file: File): Promise<BannerUploadRespons
     body.append('file', file);
     const res = await apiFetch('/jaonaichan/v1/banners/upload', { method: 'POST', body });
     return res.json();
+}
+
+// Product Management (list)
+export async function getProducts(): Promise<ProductListResponse> {
+    return apiRequest('/jaonaichan/v1/products');
+}
+
+/** moves the product to the trash (it can be restored in wp-admin) */
+export async function deleteProduct(id: number): Promise<ProductDeleteResponse> {
+    return apiRequest(`/jaonaichan/v1/products/${id}`, { method: 'DELETE' });
 }
