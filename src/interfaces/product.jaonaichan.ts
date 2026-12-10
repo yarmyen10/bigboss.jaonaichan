@@ -32,3 +32,89 @@ export interface ProductDeleteResponse {
   success?: boolean;
   message?: string;
 }
+
+// ---- the form (create / edit a Simple product) ----
+
+export interface ProductImage {
+  /** attachment id: this is what a save sends back */
+  id: number;
+  url: string;
+}
+
+/** One product as the form holds it (GET /products/:id and the answer of POST / PUT). */
+export interface ProductDetail {
+  id: number;
+  type: ProductType;
+  /** pre-order only: the round's category id (null = none yet) */
+  round: number | null;
+  pet: PetType;
+  /** free tags only: the system tags (rts…) that decide the bills are not the form's to edit */
+  tags: string[];
+  /** the SKU */
+  code: string;
+  name: string;
+  /** only "simple" can be saved here; Variable is edited in wp-admin until phase 3 */
+  dataType: "simple" | "variable" | "other";
+  /** numbers as text, "" = none */
+  regularPrice: string;
+  salePrice: string;
+  stockManaged: boolean;
+  stockQty: string;
+  image: ProductImage | null;
+  gallery: ProductImage[];
+  /** html for the editor, already cleaned by the server */
+  description: string;
+  status: "published" | "draft";
+  active: boolean;
+  conflict: null | "tag_only" | "category_only";
+  /** the wp-admin page of this product */
+  editUrl: string;
+}
+
+/** What a save sends: the same keys, the images as attachment ids. */
+export type ProductInput = Omit<ProductDetail, "id" | "image" | "gallery" | "conflict" | "editUrl" | "dataType"> & {
+  dataType: "simple";
+  image: number | null;
+  gallery: number[];
+};
+
+export interface ProductOptions {
+  /** pre-order rounds, newest first */
+  rounds: { id: number; name: string }[];
+  /** the Ready to ship category (null = none exists, so nothing can be saved as ready) */
+  ready: { id: number; name: string } | null;
+  /** recently created free tags, for the suggestions */
+  tags: string[];
+}
+
+export interface ProductOptionsResponse {
+  success: boolean;
+  data?: ProductOptions;
+}
+
+export interface ProductSaved {
+  success: true;
+  data: ProductDetail;
+}
+
+/** WordPress's own error body. `data.fields` maps a form field to its message (422 invalid_product). */
+export interface ProductRefused {
+  code: string;
+  message: string;
+  data?: { status?: number; fields?: Record<string, string> };
+}
+
+/** GET / POST / PUT of one product: the product, or the refusal (404 product_not_found, 422 invalid_product / not_simple, 500 …). */
+export type ProductSaveResponse = ProductSaved | ProductRefused;
+
+export interface ProductSkuCheckResponse {
+  success: boolean;
+  taken: boolean;
+}
+
+export interface ProductUploadResponse extends ProductImage {
+  success?: boolean;
+  /** WordPress error body when refused (upload_type / upload_too_big / upload_missing) */
+  code?: string;
+  message?: string;
+}

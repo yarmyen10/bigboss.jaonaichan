@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router";
 import PageBreadcrumb from "../../components/common/PageBreadCrumb";
 import PageMeta from "../../components/common/PageMeta";
 import PageSpinner from "../../components/common/PageSpinner";
@@ -9,13 +10,14 @@ import Button from "../../components/ui/button/Button";
 import { Modal } from "../../components/ui/modal";
 import { AlertModal } from "../../components/ui/modal/AlertModal";
 import { ModalBody, ModalFooter, ModalHeader, ModalPanel } from "../../components/ui/modal/ModalSections";
+import { CatIcon, DogIcon } from "../../components/ui/PetIcons";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "../../components/ui/table";
-import { AlertIcon, DownloadIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
+import { AlertIcon, DownloadIcon, PencilIcon, PlusIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
 import type { PetType, Product, ProductType } from "../../interfaces/product.jaonaichan";
 import { deleteProduct, getProducts } from "../../services/jaonaichan";
 
-// Spec: vault Specs/2026-12-09-product-management.md (phase 1 = this list). Designer's package: list.html / list.js / styles.css on the Trello card.
-// Add / Edit / Duplicate come with phases 2–4 (there is no page for them yet), so they are not shown. Filtering runs here, on the whole list (like the mock).
+// Spec: vault Specs/2026-12-09-product-management.md (phase 1 = this list, phase 2 = Add / Edit a Simple product: ProductForm.tsx). Designer's package: list.html / list.js / styles.css on the Trello card.
+// Duplicate comes with phase 4 (no button yet); a Variable product opens an Edit page that sends you to wp-admin until phase 3. Filtering runs here, on the whole list (like the mock).
 
 const PAGE_SIZE = 20;
 const TYPE_LABEL: Record<ProductType, string> = { preorder: "Pre Order", ready: "Ready to Ship" };
@@ -76,13 +78,6 @@ function Seg<T extends string>({ label, value, options, onChange }: SegProps<T>)
   );
 }
 
-const CatSvg = () => (
-  <svg className="size-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 3 5.5 8.5 8 8Z" /><path d="M16 3l2.5 5.5L16 8Z" /><circle cx="12" cy="14" r="7" /></svg>
-);
-const DogSvg = () => (
-  <svg className="size-3" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><ellipse cx="5.5" cy="11" rx="3" ry="5" transform="rotate(-20 5.5 11)" /><ellipse cx="18.5" cy="11" rx="3" ry="5" transform="rotate(20 18.5 11)" /><circle cx="12" cy="14" r="7" /></svg>
-);
-
 const PET_TONE: Record<PetType, string> = {
   cat: "bg-pink-50 text-pink-700 dark:bg-pink-500/15 dark:text-pink-400",
   dog: "bg-orange-50 text-orange-700 dark:bg-orange-500/15 dark:text-orange-400",
@@ -92,8 +87,8 @@ const PET_TONE: Record<PetType, string> = {
 function PetChip({ pet }: { pet: PetType }) {
   return (
     <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-theme-xs font-medium ${PET_TONE[pet]}`}>
-      {pet !== "dog" && <CatSvg />}
-      {pet !== "cat" && <DogSvg />}
+      {pet !== "dog" && <CatIcon />}
+      {pet !== "cat" && <DogIcon />}
       {PET_LABEL[pet]}
     </span>
   );
@@ -140,6 +135,22 @@ function DeleteButton({ p, onClick }: { p: Product; onClick: () => void }) {
     >
       <TrashBinIcon className="size-5" />
     </button>
+  );
+}
+
+/** edit (phase 2) next to delete; the pencil is a link, so "open in a new tab" works */
+function RowActions({ p, onDelete }: { p: Product; onDelete: () => void }) {
+  return (
+    <div className="flex shrink-0 items-center justify-end">
+      <Link
+        to={`/jaonaichan/products/${p.id}`}
+        aria-label={`แก้ไขสินค้า ${p.name}`}
+        className="flex size-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/[0.05]"
+      >
+        <PencilIcon className="size-5" />
+      </Link>
+      <DeleteButton p={p} onClick={onDelete} />
+    </div>
   );
 }
 
@@ -251,9 +262,15 @@ export default function ProductManagement() {
                 <span className="absolute left-4 top-1/2 z-1 -translate-y-1/2 text-gray-500 dark:text-gray-400"><SearchOneIcon /></span>
                 <Input id="product-search" value={q} placeholder="ค้นหารหัสสินค้า หรือ ชื่อสินค้า" className="pl-11" onChange={e => reset(setQ)(e.target.value)} />
               </div>
-              <Button variant="outline" size="sm" className="w-full sm:w-auto" startIcon={<DownloadIcon className="size-5 shrink-0" />} disabled={loading || rows.length === 0} onClick={() => setExportOpen(true)}>
-                Export
-              </Button>
+              <div className="flex gap-3">
+                <Button variant="outline" size="sm" className="flex-1 sm:flex-none" startIcon={<DownloadIcon className="size-5 shrink-0" />} disabled={loading || rows.length === 0} onClick={() => setExportOpen(true)}>
+                  Export
+                </Button>
+                <Link to="/jaonaichan/products/new" className="inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-4 py-3 text-sm text-white shadow-theme-xs transition hover:bg-brand-600 sm:flex-none">
+                  <PlusIcon className="size-4 shrink-0" />
+                  เพิ่มสินค้าใหม่
+                </Link>
+              </div>
             </div>
             <div className="flex flex-col gap-4 md:flex-row md:flex-wrap">
               <Seg label="ประเภท" value={type} options={TYPE_OPTIONS} onChange={reset(setType)} />
@@ -299,7 +316,7 @@ export default function ProductManagement() {
                         <TableCell className={TD}><PetChip pet={p.pet} /></TableCell>
                         <TableCell className={TD}><Stock n={p.stock} /></TableCell>
                         <TableCell className={TD}><StatusCell p={p} /></TableCell>
-                        <TableCell className={`${TD} text-end`}><DeleteButton p={p} onClick={() => setToDelete(p)} /></TableCell>
+                        <TableCell className={`${TD} text-end`}><RowActions p={p} onDelete={() => setToDelete(p)} /></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -323,7 +340,7 @@ export default function ProductManagement() {
                         <PetChip pet={p.pet} />
                         <span className="whitespace-nowrap text-theme-sm text-gray-500 dark:text-gray-400">คลัง: <Stock n={p.stock} /></span>
                       </div>
-                      <DeleteButton p={p} onClick={() => setToDelete(p)} />
+                      <RowActions p={p} onDelete={() => setToDelete(p)} />
                     </div>
                   </li>
                 ))}
@@ -344,7 +361,7 @@ export default function ProductManagement() {
 
         <p className="text-theme-xs text-gray-500 dark:text-gray-400">
           เคล็ดลับ: ฉบับร่างไม่แสดงบนหน้าร้านเสมอ ส่วนสินค้าที่เผยแพร่แล้วแต่ "ซ่อนจากหน้าร้าน" จะไม่ขึ้นใน Shop / หมวด / ค้นหา ·
-          ประเภท Ready to Ship ดูจากแท็ก rts (ตัวเดียวกับที่ระบบบิลใช้แยกออเดอร์) ถ้าขึ้น "แท็กกับหมวดไม่ตรงกัน" แปลว่าหน้า Shop (ดูจากหมวด) กับบิล (ดูจากแท็ก) มองสินค้านี้ไม่ตรงกัน ให้แก้หมวดหรือแท็กใน wp-admin ·
+          ประเภท Ready to Ship ดูจากแท็ก rts (ตัวเดียวกับที่ระบบบิลใช้แยกออเดอร์) ถ้าขึ้น "แท็กกับหมวดไม่ตรงกัน" แปลว่าหน้า Shop (ดูจากหมวด) กับบิล (ดูจากแท็ก) มองสินค้านี้ไม่ตรงกัน ให้กดแก้ไขแล้วบันทึก ระบบจัดหมวดกับแท็กให้ตรงกับประเภทที่เลือก (สินค้า Variable แก้ใน wp-admin) ·
           ลบ = ย้ายไปถังขยะ กู้คืนได้ที่ wp-admin → สินค้า → ถังขยะ
         </p>
       </div>

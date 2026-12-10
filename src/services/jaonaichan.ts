@@ -4,7 +4,9 @@ import type { DashboardStats } from '../interfaces/dashboard.jaonaichan';
 import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../interfaces/profile.jaonaichan";
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
 import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse } from "../interfaces/banner.jaonaichan";
-import type { ProductDeleteResponse, ProductListResponse } from "../interfaces/product.jaonaichan";
+import type {
+    ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
+} from "../interfaces/product.jaonaichan";
 
 export interface GetOrdersParams {
     page?: number;
@@ -574,4 +576,35 @@ export async function getProducts(): Promise<ProductListResponse> {
 /** moves the product to the trash (it can be restored in wp-admin) */
 export async function deleteProduct(id: number): Promise<ProductDeleteResponse> {
     return apiRequest(`/jaonaichan/v1/products/${id}`, { method: 'DELETE' });
+}
+
+// Product Management (form). A refusal comes back as WordPress's error body, not as a thrown error: check "success" in the answer.
+export async function getProduct(id: number): Promise<ProductSaveResponse> {
+    return apiRequest(`/jaonaichan/v1/products/${id}`);
+}
+
+export async function createProduct(input: ProductInput): Promise<ProductSaveResponse> {
+    return apiRequest('/jaonaichan/v1/products', { method: 'POST', body: JSON.stringify(input) });
+}
+
+export async function updateProduct(id: number, input: ProductInput): Promise<ProductSaveResponse> {
+    return apiRequest(`/jaonaichan/v1/products/${id}`, { method: 'PUT', body: JSON.stringify(input) });
+}
+
+/** the round / Ready-to-ship choices and the recent tags */
+export async function getProductOptions(): Promise<ProductOptionsResponse> {
+    return apiRequest('/jaonaichan/v1/products/options');
+}
+
+/** `excludeId` = the product being edited, so its own SKU is not "taken" */
+export async function checkProductSku(code: string, excludeId?: number): Promise<ProductSkuCheckResponse> {
+    return apiRequest(`/jaonaichan/v1/products/sku-check?code=${encodeURIComponent(code)}${excludeId ? `&exclude=${excludeId}` : ''}`);
+}
+
+/** multipart — apiFetch (not apiRequest) so the browser sets the boundary itself */
+export async function uploadProductImage(file: File): Promise<ProductUploadResponse> {
+    const body = new FormData();
+    body.append('file', file);
+    const res = await apiFetch('/jaonaichan/v1/products/upload', { method: 'POST', body });
+    return res.json();
 }
