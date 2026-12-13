@@ -429,10 +429,10 @@ function FormView({ id, options, detail }: ViewProps) {
               <Group>
                 <Caption id="product-pet-caption" req>สำหรับสัตว์เลี้ยง (Pet Type)</Caption>
                 <div id={FIELD_ID.pet} tabIndex={-1} role="group" aria-labelledby="product-pet-caption" className="grid grid-cols-3 gap-2 outline-hidden sm:gap-3">
-                  <Choice center on={form.pet === "cat"} onClick={() => set({ pet: "cat" }, ["pet"])}><CatIcon className="size-5" /><span className="text-sm font-bold">แมว</span></Choice>
-                  <Choice center on={form.pet === "dog"} onClick={() => set({ pet: "dog" }, ["pet"])}><DogIcon className="size-5" /><span className="text-sm font-bold">หมา</span></Choice>
+                  <Choice center on={form.pet === "cat"} onClick={() => set({ pet: "cat" }, ["pet"])}><CatIcon className="text-2xl" /><span className="text-sm font-bold">แมว</span></Choice>
+                  <Choice center on={form.pet === "dog"} onClick={() => set({ pet: "dog" }, ["pet"])}><DogIcon className="text-2xl" /><span className="text-sm font-bold">หมา</span></Choice>
                   <Choice center on={form.pet === "both"} onClick={() => set({ pet: "both" }, ["pet"])}>
-                    <span className="flex items-center gap-1"><CatIcon className="size-4" /><DogIcon className="size-4" /></span><span className="text-sm font-bold">หมาและแมว</span>
+                    <span className="flex items-center gap-1"><CatIcon className="text-2xl" /><DogIcon className="text-2xl" /></span><span className="text-sm font-bold">หมาและแมว</span>
                   </Choice>
                 </div>
                 <Err>{errors.pet}</Err>
