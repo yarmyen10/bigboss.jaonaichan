@@ -309,21 +309,32 @@ function EditModal({ initial, onClose, onSaved }: {
 
     // ── barcode list actions ──────────────────────────────────────────────────
 
-    async function handleUpdateQty(code: string, qty: number) {
-        if (qty < 1) return;
+    // qty < 1 is never sent: the server DELETES the row on it (removing is the ลบ button's job)
+    async function handleUpdateQty(code: string, qty: number): Promise<boolean> {
+        if (qty < 1) return false;
         const p = productRef.current;
         const vi = activeVariantIdxRef.current;
         const isVar = p.type === 'variable';
         const tid = isVar ? p.variants[vi].variant_id : p.product_id;
         try {
-            await updateImportBarcodeQty(tid, code, qty);
+            // apiRequest does not throw on 4xx/5xx (only 401/403): a WP_Error body has no `success`
+            if (!(await updateImportBarcodeQty(tid, code, qty))?.success) return false;
             setProduct(prev => {
                 const update = (b: ImportBarcode[]) => b.map(x => x.code === code ? { ...x, received_qty: qty } : x);
                 return isVar
                     ? { ...prev, variants: prev.variants.map((v, i) => i === vi ? { ...v, barcodes: update(v.barcodes) } : v) }
                     : { ...prev, barcodes: update(prev.barcodes) };
             });
-        } catch { /* silent */ }
+            return true;
+        } catch { return false; }
+    }
+
+    // typed scan count: saved on blur / Enter; empty, 0, a fraction or a failed save puts the saved number back
+    async function commitTypedQty(el: HTMLInputElement, b: ImportBarcode) {
+        const n = Number(el.value);
+        if (el.value.trim() === '' || !Number.isInteger(n) || n < 1) { el.value = String(b.received_qty); return; }
+        if (n === b.received_qty) return;
+        if (!(await handleUpdateQty(b.code, n))) el.value = String(b.received_qty);
     }
 
     async function handleRemoveBarcode(code: string) {
@@ -559,7 +570,18 @@ function EditModal({ initial, onClose, onSaved }: {
                                                         onClick={() => void handleUpdateQty(b.code, b.received_qty - 1)}
                                                         className="flex h-10 w-10 items-center justify-center rounded-lg bg-gray-100 text-sm font-bold text-gray-700 disabled:opacity-40 dark:bg-gray-700 dark:text-gray-300"
                                                     >−</button>
-                                                    <span className="w-8 text-center text-sm font-bold text-gray-800 dark:text-white">{b.received_qty}</span>
+                                                    {/* key = saved qty: − / + or a scan re-mounts it with the new number */}
+                                                    <input
+                                                        key={b.received_qty}
+                                                        type="number"
+                                                        min={1}
+                                                        inputMode="numeric"
+                                                        aria-label={`จำนวนครั้งของ ${b.code}`}
+                                                        defaultValue={b.received_qty}
+                                                        onBlur={e => void commitTypedQty(e.currentTarget, b)}
+                                                        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                                                        className="h-10 w-16 rounded-lg border border-gray-300 bg-white text-center text-sm font-bold text-gray-800 outline-none focus:border-brand-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                                                    />
                                                     <button
                                                         type="button"
                                                         onClick={() => void handleUpdateQty(b.code, b.received_qty + 1)}
