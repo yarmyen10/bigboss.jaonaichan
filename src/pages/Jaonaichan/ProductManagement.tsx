@@ -94,6 +94,20 @@ function PetChip({ pet }: { pet: PetType }) {
   );
 }
 
+function Thumb({ p }: { p: Product }) {
+  return (
+    <span className="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gray-100 dark:bg-white/[0.05]">
+      {p.thumb ? (
+        <img src={p.thumb} alt="" className="h-full w-full object-cover" loading="lazy" />
+      ) : p.pet === "dog" ? (
+        <DogIcon className="text-2xl" />
+      ) : (
+        <CatIcon className="text-2xl" />
+      )}
+    </span>
+  );
+}
+
 // whitespace-nowrap: a badge never breaks into two lines ("Ready to / Ship") when the table is tight; only the warning line may wrap
 function TypeCell({ p }: { p: Product }) {
   return (
@@ -312,7 +326,9 @@ export default function ProductManagement() {
                     {shown.map(p => (
                       <TableRow key={p.id} className="border-b border-gray-100 last:border-0 hover:bg-gray-50 dark:border-white/[0.05] dark:hover:bg-white/[0.02]">
                         <TableCell className={`${TD} whitespace-nowrap font-mono text-gray-500 dark:text-gray-400`}>{p.code || "—"}</TableCell>
-                        <TableCell className={`${TD} font-semibold text-gray-800 dark:text-white/90`}>{p.name}</TableCell>
+                        <TableCell className={`${TD} font-semibold text-gray-800 dark:text-white/90`}>
+                          <div className="flex items-center gap-3"><Thumb p={p} /><span>{p.name}</span></div>
+                        </TableCell>
                         <TableCell className={TD}><TypeCell p={p} /></TableCell>
                         <TableCell className={TD}><PetChip pet={p.pet} /></TableCell>
                         <TableCell className={TD}><Stock n={p.stock} /></TableCell>
@@ -329,9 +345,12 @@ export default function ProductManagement() {
                 {shown.map(p => (
                   <li key={p.id} className="space-y-2 p-4 sm:px-6">
                     <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-mono text-theme-xs text-gray-500 dark:text-gray-400">{p.code || "—"}</p>
-                        <p className="break-words font-semibold text-gray-800 dark:text-white/90">{p.name}</p>
+                      <div className="flex min-w-0 items-center gap-3">
+                        <Thumb p={p} />
+                        <div className="min-w-0">
+                          <p className="font-mono text-theme-xs text-gray-500 dark:text-gray-400">{p.code || "—"}</p>
+                          <p className="break-words font-semibold text-gray-800 dark:text-white/90">{p.name}</p>
+                        </div>
                       </div>
                       <StatusCell p={p} />
                     </div>
