@@ -22,4 +22,6 @@ export interface DashboardStats {
     monthly_revenue: MonthlyRevenueRow[];
     recent_orders: Order[];
     status_breakdown: Record<string, number>;
+    /** RTS orders in paid-1 (one bill, so ready to pack). Missing until the theme is deployed. */
+    rts_paid?: number;
 }

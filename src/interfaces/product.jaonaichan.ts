@@ -15,6 +15,8 @@ export interface Product {
   sizes: string[];
   /** null = stock is not counted · 0 = out of stock */
   stock: number | null;
+  /** main image, thumbnail size (null = no image) */
+  thumb?: string | null;
   status: "published" | "draft";
   /** catalog visibility is not "hidden" */
   active: boolean;
