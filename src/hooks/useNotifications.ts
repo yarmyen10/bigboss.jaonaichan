@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getOrders } from "../services/jaonaichan";
-import { ORDER_STATUS_DETAILS } from "../config/orderStatus.jaonaichan";
+import { getOrderStatusDisplay } from "../config/orderStatus.jaonaichan";
+import type { BadgeColor } from "../components/ui/badge/Badge";
 
 const STATUS_KEY = "bb_notif_status"; // Record<string, string> — orderId → last known status
 const ITEMS_KEY  = "bb_notif_items";
@@ -12,7 +13,8 @@ export interface NotificationItem {
   orderId: number;
   orderNumber: string;
   status: string;
-  statusText: string;
+  statusText: string;    // display name at detection time
+  statusColor?: BadgeColor; // missing on items stored before the display names
   customerName: string;
   total: number;
   detectedAt: number;
@@ -119,11 +121,13 @@ export function useNotifications() {
           if (!isThisMonth) continue; // silently track in knownStatuses but skip the panel
         }
 
+        const display = getOrderStatusDisplay(order);
         const item: NotificationItem = {
           orderId:     order.id,
           orderNumber: order.number,
           status:      order.status,
-          statusText:  ORDER_STATUS_DETAILS[order.status]?.text ?? order.status,
+          statusText:  display.text,
+          statusColor: display.color,
           customerName: order.customer.name,
           total:       order.total,
           detectedAt:  Date.now(),

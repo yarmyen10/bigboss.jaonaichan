@@ -5,8 +5,7 @@ import PageBreadcrumb from "../../components/common/PageBreadCrumb";
 import { getOrder, patchOrderInvoiceItems } from "../../services/jaonaichan";
 import { OrderDetailResponse } from "../../interfaces/order.jaonaichan";
 import type { InvoiceLineItem } from "../../interfaces/invoice.jaonaichan";
-import { ORDER_STATUS_DETAILS } from "../../config/orderStatus.jaonaichan";
-import Badge from "../../components/ui/badge/Badge";
+import OrderStatusBadge from "../../components/jaonaichan/OrderStatusBadge";
 import Button from "../../components/ui/button/Button";
 
 const stripHtml = (html: string) =>
@@ -114,7 +113,6 @@ export default function InvoicePage() {
   const customTotal = customItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
   const grandTotal = orderTotal + customTotal;
 
-  const statusDetails = order ? ORDER_STATUS_DETAILS[order.status] : null;
   const addressLines = order ? parseAddressLines(order.billing.address) : [];
 
   if (loading) {
@@ -170,9 +168,7 @@ export default function InvoicePage() {
             <p className="text-sm text-gray-400 dark:text-gray-500 mt-0.5">#{order.number}</p>
           </div>
           <div className="flex flex-col items-start sm:items-end gap-1">
-            {statusDetails && (
-              <Badge color={statusDetails.color}>{statusDetails.text}</Badge>
-            )}
+            <OrderStatusBadge order={order} />
             <span className="text-xs text-gray-400 dark:text-gray-500">
               {new Date(order.date).toLocaleDateString("th-TH", {
                 day: "2-digit", month: "long", year: "numeric",

@@ -2,6 +2,7 @@ import { useState, useCallback } from "react";
 import { Order as OrderIF } from "../../interfaces/order.jaonaichan";
 import { useModal } from "../useModal";
 import { patchOrderStatus, deleteSlip, deleteOrder } from "../../services/jaonaichan";
+import { statusKeyForGroup } from "../../config/orderStatus.jaonaichan";
 
 interface UseOrderModalsParams {
   withSpinner: (fn: () => Promise<void>) => void;
@@ -37,7 +38,8 @@ export function useOrderModals({ withSpinner, onSaved }: UseOrderModalsParams) {
       try {
         const results = await Promise.allSettled(
           updateStatusOrders.map(async (order) => {
-            await patchOrderStatus(order.id, `wc-${newStatus}`);
+            // newStatus is a display group; each order gets its own real key (Ready to Ship = paid-1 RTS / paid-2 pre-order)
+            await patchOrderStatus(order.id, `wc-${statusKeyForGroup(newStatus, order.is_rts)}`);
             if (removeSlip) {
               await Promise.allSettled([
                 deleteSlip(order.id, 1),

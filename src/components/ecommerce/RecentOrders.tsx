@@ -1,8 +1,7 @@
 import { useNavigate } from "react-router";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "../ui/table";
-import Badge from "../ui/badge/Badge";
 import type { Order } from "../../interfaces/order.jaonaichan";
-import { ORDER_STATUS_DETAILS } from "../../config/orderStatus.jaonaichan";
+import OrderStatusBadge from "../jaonaichan/OrderStatusBadge";
 
 interface Props {
   orders: Order[];
@@ -58,7 +57,6 @@ export default function RecentOrders({ orders, loading }: Props) {
               </TableRow>
             ) : (
               orders.map((order) => {
-                const detail = ORDER_STATUS_DETAILS[order.status];
                 return (
                   <TableRow key={order.id}>
                     <TableCell className="py-3 font-medium text-gray-800 text-theme-sm dark:text-white/90">
@@ -71,9 +69,7 @@ export default function RecentOrders({ orders, loading }: Props) {
                       ฿{order.total.toLocaleString()}
                     </TableCell>
                     <TableCell className="py-3">
-                      <Badge size="sm" color={detail?.color ?? "light"}>
-                        {detail?.text ?? order.status}
-                      </Badge>
+                      <OrderStatusBadge order={order} />
                     </TableCell>
                     <TableCell className="py-3 text-gray-500 text-theme-sm dark:text-gray-400">
                       {fmtDate(order.date)}

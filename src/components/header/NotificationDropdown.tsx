@@ -92,7 +92,7 @@ export default function NotificationDropdown() {
             </li>
           ) : (
             items.map(item => {
-              const statusDetail = ORDER_STATUS_DETAILS[item.status];
+              const statusColor = item.statusColor ?? ORDER_STATUS_DETAILS[item.status]?.color ?? "light";
               return (
                 <li key={item.orderId}>
                   <div
@@ -129,11 +129,9 @@ export default function NotificationDropdown() {
 
                     {/* row 2: badge + order# */}
                     <div className="flex items-center gap-2">
-                      {statusDetail && (
-                        <Badge color={statusDetail.color} size="sm">
-                          {statusDetail.text}
-                        </Badge>
-                      )}
+                      <Badge color={statusColor} size="sm">
+                        {item.statusText}
+                      </Badge>
                       <span className="text-xs text-gray-400 dark:text-gray-500 font-mono">
                         #{item.orderNumber}
                       </span>

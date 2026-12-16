@@ -12,8 +12,9 @@ import { Dropdown } from "../../components/ui/dropdown/Dropdown";
 import { DropdownItem } from "../../components/ui/dropdown/DropdownItem";
 import { getOrder } from "../../services/jaonaichan";
 import { STATUS_MANAGE_ACTIONS } from "../../config/manageOrders.jaonaichan";
-import { ORDER_STATUS_DETAILS, STATUS_PROGRESS } from "../../config/orderStatus.jaonaichan";
+import { STATUS_DISPLAY_GROUPS, STATUS_FILTER_OPTIONS, STATUS_PROGRESS, updateStatusGroups } from "../../config/orderStatus.jaonaichan";
 import ListCard from "../../components/jaonaichan/ListCard";
+import OrderStatusBadge from "../../components/jaonaichan/OrderStatusBadge";
 import SmartSearchInput from "../../components/jaonaichan/SmartSearchInput";
 import { TabOption } from "../../components/ui/tabs";
 import { CalenderIcon, CheckCircleIcon, MoreDotIcon, BoxIcon, BoxCubeIcon, PencilIcon, TrashBinIcon } from "../../icons";
@@ -329,18 +330,10 @@ const getOrderColumns = (
       label: "Status",
       sortable: true,
       // width: "180px",
-      render: (val, row) => {
-        const s = val as string;
+      render: (_val, row) => {
         return (
-          <span className="flex flex-wrap items-center gap-1.5 whitespace-nowrap">
-            <Badge variant="gradient" color={((ORDER_STATUS_DETAILS[s]?.color ?? 'light') as BadgeColor)}>
-              {ORDER_STATUS_DETAILS[s]?.text ?? s}
-            </Badge>
-            {row.bill2?.unit_prices_id && ["pending-payment-2", "wait-verify-2"].includes(row.status) && (
-              <Badge variant="light" size="sm" color={row.bill2.status === "draft" ? "warning" : "success"}>
-                {row.bill2.status === "draft" ? "Draft" : "Published"}
-              </Badge>
-            )}
+          <span className="flex flex-wrap items-start gap-1.5 whitespace-nowrap">
+            <OrderStatusBadge order={row} variant="gradient" />
             {row.is_rts && (
               <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
                 ⚡ RTS
@@ -747,7 +740,7 @@ export default function Order() {
               setSearchValue={setSearchValue}
               selectedStatuses={selectedStatuses}
               setSelectedStatuses={setSelectedStatuses}
-              statusOptions={Object.entries(ORDER_STATUS_DETAILS).map(([k, v]) => ({ value: k, label: v.text }))}
+              statusOptions={STATUS_FILTER_OPTIONS}
               rtsFilter={rtsFilter}
               setRtsFilter={setRtsFilter}
             />
@@ -855,7 +848,7 @@ export default function Order() {
               setSearchValue={setSearchValue}
               selectedStatuses={selectedStatuses}
               setSelectedStatuses={setSelectedStatuses}
-              statusOptions={Object.entries(ORDER_STATUS_DETAILS).map(([k, v]) => ({ value: k, label: v.text }))}
+              statusOptions={STATUS_FILTER_OPTIONS}
               rtsFilter={rtsFilter}
               setRtsFilter={setRtsFilter}
             />
@@ -1321,13 +1314,7 @@ export default function Order() {
             <Label>New Status</Label>
             <Select
               key={isUpdateStatusOpen ? "open" : "closed"}
-              options={Object.entries(ORDER_STATUS_DETAILS)
-                .filter(([key]) =>
-                  updateStatusOrders.some(o => o.is_rts)
-                    ? !["pending-payment-2", "wait-verify-2", "paid-2"].includes(key)
-                    : true
-                )
-                .map(([key, detail]) => ({ value: key, label: detail.text }))}
+              options={updateStatusGroups(updateStatusOrders).map(key => ({ value: key, label: STATUS_DISPLAY_GROUPS[key].text }))}
               placeholder="Select new status"
               defaultValue={newStatus}
               onChange={setNewStatus}

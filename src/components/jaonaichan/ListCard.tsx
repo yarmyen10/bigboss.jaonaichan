@@ -1,7 +1,6 @@
 import type { Order } from "../../interfaces/order.jaonaichan";
-import Badge from "../ui/badge/Badge";
-import { ORDER_STATUS_DETAILS, STATUS_PROGRESS } from "../../config/orderStatus.jaonaichan";
-import type { BadgeColor } from "../ui/badge/Badge";
+import { STATUS_PROGRESS } from "../../config/orderStatus.jaonaichan";
+import OrderStatusBadge from "./OrderStatusBadge";
 
 type PaymentMethod = "promptpay_qr" | "bank_transfer" | "cod";
 
@@ -24,8 +23,6 @@ interface ListCardProps {
 }
 
 export default function ListCard({ order, onView, onInvoice, onUpdateStatus, onPack, compact = false }: ListCardProps) {
-  const statusDetail = ORDER_STATUS_DETAILS[order.status] ?? { color: "light", text: order.status };
-
   let displayTotal = Number(order.total);
   const s = order.status;
   if (["pending-payment-1", "wait-verify-1", "paid-1", "waiting-transfer"].includes(s)) {
@@ -56,10 +53,8 @@ export default function ListCard({ order, onView, onInvoice, onUpdateStatus, onP
           <span className="text-sm font-semibold text-gray-900 dark:text-white">#{order.number}</span>
           <span className="text-xs text-gray-400">{date}</span>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Badge variant="light" color={statusDetail.color as BadgeColor} size="sm">
-            {statusDetail.text}
-          </Badge>
+        <div className="flex flex-wrap items-start gap-1.5">
+          <OrderStatusBadge order={order} />
           {order.is_rts && (
             <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
               ⚡ RTS
