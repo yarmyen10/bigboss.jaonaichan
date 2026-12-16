@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Modal } from "../ui/modal";
-import Badge, { BadgeColor } from "../ui/badge/Badge";
 import BasicTableOne, { BasicTableColumn } from "../tables/BasicTables/BasicTableOne";
 import { Order, OrderDetailResponse, OrderItem, OrderItemEdit } from "../../interfaces/order.jaonaichan";
 import { getBillSlipObjectUrl, getOrder, patchBill1, patchBill2, patchOrderItems, patchOrderShipping, reVerifySlip } from "../../services/jaonaichan";
-import { ORDER_STATUS_DETAILS } from "../../config/orderStatus.jaonaichan";
+import OrderStatusBadge from "./OrderStatusBadge";
 import { BoxIcon, PencilIcon, ReceiptApproved, ReceiptBill, ReceiptDeclined } from "../../icons";
 
 const stripHtml = (html: string) =>
@@ -608,10 +607,6 @@ export default function OrderDetails({ order, isOpen, onClose }: OrderDetailsPro
     }
   };
 
-  const statusInfo = displayed
-    ? (ORDER_STATUS_DETAILS[displayed.status] ?? { color: "light" as BadgeColor, text: displayed.status })
-    : null;
-
   const formattedDate = displayed
     ? new Date(displayed.date).toLocaleDateString("th-TH", {
         day: "2-digit",
@@ -630,11 +625,7 @@ export default function OrderDetails({ order, isOpen, onClose }: OrderDetailsPro
               <h2 className="text-xl font-bold text-gray-900 dark:text-white">
                 Order #{displayed?.number ?? displayed?.id ?? "—"}
               </h2>
-              {statusInfo && (
-                <Badge variant="gradient" color={statusInfo.color}>
-                  {statusInfo.text}
-                </Badge>
-              )}
+              {displayed && <OrderStatusBadge order={displayed} variant="gradient" />}
               {displayed?.is_rts && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
                   ⚡ พร้อมส่ง

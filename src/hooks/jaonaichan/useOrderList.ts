@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import { Order as OrderIF } from "../../interfaces/order.jaonaichan";
 import { getOrders } from "../../services/jaonaichan";
+import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
 
 export const TAB_STATUS: Record<string, string | undefined> = {
   all: undefined,
@@ -54,7 +55,7 @@ export function useOrderList() {
       );
     }
     if (selectedStatuses.length > 0) {
-      result = result.filter(row => selectedStatuses.includes(row.status));
+      result = result.filter(row => selectedStatuses.includes(row.status) || selectedStatuses.includes(getOrderStatusDisplay(row).key));
     }
     if (rtsFilter) {
       result = result.filter(row => row.is_rts);
