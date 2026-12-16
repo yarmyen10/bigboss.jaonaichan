@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import PageHeader from "../../components/common/PageHeader";
 import PageMeta from "../../components/common/PageMeta";
 import PageSpinner from "../../components/common/PageSpinner";
 import Input from "../../components/form/input/InputField";
+import TextArea from "../../components/form/input/TextArea";
 import Label from "../../components/form/Label";
 import Badge from "../../components/ui/badge/Badge";
 import Button from "../../components/ui/button/Button";
@@ -11,16 +12,20 @@ import { Modal } from "../../components/ui/modal";
 import { AlertModal } from "../../components/ui/modal/AlertModal";
 import { ModalBody, ModalFooter, ModalHeader, ModalPanel } from "../../components/ui/modal/ModalSections";
 import Toast from "../../components/ui/toast/Toast";
-import { LockIcon, SearchOneIcon } from "../../icons";
-import type { ProductSettings as Settings, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag } from "../../interfaces/product-settings.jaonaichan";
-import { createProductRound, deleteProductTag, getProductSettings, mergeProductTag, renameProductRound, renameProductTag } from "../../services/jaonaichan";
+import { CatIcon } from "../../components/ui/PetIcons";
+import { LockIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
+import type { ProductSettings as Settings, RoundInput, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag } from "../../interfaces/product-settings.jaonaichan";
+import { createProductRound, deleteProductTag, getProductSettings, mergeProductTag, renameProductTag, updateProductRound, uploadProductImage } from "../../services/jaonaichan";
 
 // Settings for what the product form and the shop tabs read: pre-order rounds (categories), product tags, the Ready to ship category.
 // The server (theme src/api/product_settings_api.php) is the source of truth for every rule below; this page repeats them only to answer before the round trip.
 // No delete for a round (WooCommerce would move its products to the default category without a word). System tags (rts…, ready_to_ship…) have no actions.
 
 const ROUND_MAX = 100;
+const DESC_MAX = 500;
 const TAG_MAX = 60;
+const ACCEPT = ["image/png", "image/jpeg", "image/webp"];
+const MAX_BYTES = 2 * 1024 * 1024;
 /** a round is a category whose name says this, otherwise it drops out of the Shop tab and the product form */
 const ROUND_RE = /พรีออเดอร์|pre-?order/i;
 const SYSTEM_NAME_RE = /^(rts|ready_to_ship)/;
@@ -52,6 +57,19 @@ function tagError(raw: string, others: SettingsTag[]): string {
 const isOk = <T,>(r: SettingsResponse<T>): r is SettingsOk & { data: T } => (r as SettingsOk).success === true;
 /** the message of a refusal: the field's own text first (name / into), else the general one */
 const refusal = (r: SettingsRefused, field: "name" | "into") => r.data?.fields?.[field] ?? r.message ?? FAILED;
+type Picture = NonNullable<SettingsRound["image"]>;
+type RoundField = "name" | "description" | "image";
+type RoundErrors = Partial<Record<RoundField, string>>;
+const ROUND_FIELDS: RoundField[] = ["name", "image", "description"];   // top to bottom in the dialog, so the first wrong one is the first on screen (the server lists name, description, image)
+/** a refusal may name several fields at once (422); `general` is its own message when it names none of ours */
+function refusedFields(r: SettingsRefused): { fields: RoundErrors; general: string } {
+  const fields: RoundErrors = {};
+  for (const f of ROUND_FIELDS) { const m = r.data?.fields?.[f]; if (m) fields[f] = m; }
+  return { fields, general: Object.keys(fields).length ? "" : r.message ?? FAILED };
+}
+const firstWrong = (e: RoundErrors) => ROUND_FIELDS.find(f => e[f]);
+/** the slug as WordPress stores it is URL-encoded; show it readable */
+const readable = (slug: string) => { try { return decodeURIComponent(slug); } catch { return slug; } };
 /** a call that never got an answer (network, a page that is not JSON) is null */
 async function attempt<T>(call: () => Promise<T>): Promise<T | null> {
   try {
@@ -81,11 +99,64 @@ const Err = ({ children }: { children?: string }) => (children ? <p role="alert"
 const ROW = "flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between";
 const SELECT = "h-11 w-full appearance-none rounded-lg border border-gray-300 bg-white px-4 py-2.5 pr-11 text-sm text-gray-800 shadow-theme-xs focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90";
 
+/** the tag being renamed in its row */
 interface Editing {
-  kind: "round" | "tag";
   id: number;
   value: string;
   error: string;
+}
+
+/** the round being edited in the dialog */
+interface RoundEdit {
+  round: SettingsRound;
+  name: string;
+  description: string;
+  image: Picture | null;
+  errors: RoundErrors;
+  /** a failure that belongs to no field (no answer, 404, 500): shown in the footer */
+  general: string;
+  saving: boolean;
+  uploading: boolean;
+}
+
+/** the category picture of a round: a thumbnail (🐱 when none, like Home) + pick / replace and remove; uploads at once and hands back the attachment (same service and limits as the product form) */
+function RoundPicture({ id, value, big, emptyLabel, disabled, onChange, onError, onBusy }: { id: string; value: Picture | null; big?: boolean; emptyLabel: string; disabled?: boolean; onChange: (p: Picture | null) => void; onError: (message: string) => void; onBusy: (busy: boolean) => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const mounted = useRef(true);   // a dialog closed during an upload must not receive the picture
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    if (!ACCEPT.includes(file.type)) return onError("รองรับเฉพาะไฟล์ JPG / PNG / WebP");
+    if (file.size > MAX_BYTES) return onError("ขนาดไฟล์เกิน 2MB");
+    setUploading(true);
+    onBusy(true);
+    try {
+      const r = await uploadProductImage(file);
+      if (!mounted.current) return;
+      if (r.success && r.id && r.url) onChange({ id: r.id, url: r.url });
+      else onError(r.message || "อัปโหลดไม่สำเร็จ กรุณาลองใหม่");
+    } catch (err) {
+      if (import.meta.env.DEV) console.error(err);
+      if (mounted.current) onError("อัปโหลดไม่สำเร็จ กรุณาลองใหม่");
+    } finally {
+      if (mounted.current) { setUploading(false); onBusy(false); }
+    }
+  };
+  return (
+    <div id={id} tabIndex={-1} role="group" aria-label="รูปหมวด" className="flex items-center gap-3 outline-hidden">
+      <div className={`flex shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.03] ${big ? "size-24" : "size-12"}`}>
+        {value ? <img src={value.url} alt="รูปหมวด" className="size-full object-cover" /> : <CatIcon className={big ? "text-4xl" : "text-2xl"} />}
+      </div>
+      <Button size="sm" variant="outline" className="whitespace-nowrap" disabled={disabled || uploading} onClick={() => fileRef.current?.click()}>{uploading ? "กำลังอัปโหลด…" : value ? "เปลี่ยนรูป" : emptyLabel}</Button>
+      {value && !uploading && (
+        <button type="button" aria-label="ลบรูป" title="ลบรูป" disabled={disabled} onClick={() => onChange(null)} className="flex size-10 shrink-0 items-center justify-center rounded-lg text-error-600 hover:bg-gray-100 disabled:opacity-50 dark:hover:bg-white/[0.05]">
+          <TrashBinIcon />
+        </button>
+      )}
+      <input ref={fileRef} type="file" accept={ACCEPT.join(",")} hidden data-file-input onChange={e => { void pick(e.target.files?.[0]); e.target.value = ""; }} />
+    </div>
+  );
 }
 
 interface Merging {
@@ -96,7 +167,7 @@ interface Merging {
 
 /** the name field of a row being renamed: Enter saves, Esc leaves; the buttons are plain buttons (no <form>, so none of them submits) */
 function RenameRow({ edit, label, onChange, onSave, onCancel }: { edit: Editing; label: string; onChange: (v: string) => void; onSave: () => void; onCancel: () => void }) {
-  const id = `${edit.kind}-edit-${edit.id}`;
+  const id = `tag-edit-${edit.id}`;
   return (
     <div className="space-y-2">
       <Label htmlFor={id} className="sr-only">{label}</Label>
@@ -129,6 +200,10 @@ export default function ProductSettings() {
   const [newName, setNewName] = useState("");
   const [typed, setTyped] = useState(false);   // false = the field still holds the suggestion, so a fresh suggestion may replace it
   const [newError, setNewError] = useState("");
+  const [newImage, setNewImage] = useState<Picture | null>(null);
+  const [newImageError, setNewImageError] = useState("");
+  const [newUploading, setNewUploading] = useState(false);
+  const [roundEdit, setRoundEdit] = useState<RoundEdit | null>(null);
   const [edit, setEdit] = useState<Editing | null>(null);
   const [q, setQ] = useState("");
   const [merge, setMerge] = useState<Merging | null>(null);
@@ -163,9 +238,9 @@ export default function ProductSettings() {
     await load();
   };
 
-  const startEdit = (kind: Editing["kind"], id: number, value: string) => {
-    setEdit({ kind, id, value, error: "" });
-    focusLater(`${kind}-edit-${id}`);
+  const startEdit = (id: number, value: string) => {
+    setEdit({ id, value, error: "" });
+    focusLater(`tag-edit-${id}`);
   };
 
   // ── rounds ──
@@ -173,27 +248,63 @@ export default function ProductSettings() {
     const problem = roundError(newName, rounds);
     if (problem) { setNewError(problem); focusLater("round-new"); return; }
     setNewError("");
+    setNewImageError("");
     setBusy(true);
-    const res = await attempt(() => createProductRound(clean(newName)));
+    const input: RoundInput = newImage ? { name: clean(newName), image: newImage.id } : { name: clean(newName) };
+    const res = await attempt(() => createProductRound(input));
     setBusy(false);
     if (res && isOk(res)) {
       setTyped(false);
+      setNewImage(null);
       await done(`เพิ่ม "${res.data.name}" แล้ว`);
+    } else if (res) {
+      const { fields, general } = refusedFields(res);
+      setNewError(fields.name ?? fields.description ?? general);
+      setNewImageError(fields.image ?? "");
+      focusLater(!fields.name && fields.image ? "round-new-image" : "round-new");
     } else {
-      setNewError(res ? refusal(res, "name") : FAILED);
+      setNewError(FAILED);
       focusLater("round-new");
+    }
+  };
+
+  const openRound = (r: SettingsRound) => setRoundEdit({ round: r, name: r.name, description: r.description, image: r.image, errors: {}, general: "", saving: false, uploading: false });
+  /** `errors` is merged into the current ones (undefined clears a field's message); put `errors` inside `patch` to replace them all */
+  const patchRound = (patch: Partial<RoundEdit>, errors?: RoundErrors) => setRoundEdit(e => (e ? { ...e, ...patch, ...(errors ? { errors: { ...e.errors, ...errors } } : {}) } : e));
+  const wrongRound = (errors: RoundErrors, general = "") => { patchRound({ errors, general, saving: false }); const f = firstWrong(errors); if (f) focusLater(`round-edit-${f}`); };
+
+  const saveRound = async () => {
+    const e = roundEdit;
+    if (!e || e.saving || e.uploading) return;
+    const description = e.description.trim();
+    const errors: RoundErrors = {};
+    const name = roundError(e.name, rounds.filter(r => r.id !== e.round.id));
+    if (name) errors.name = name;
+    if (description.length > DESC_MAX) errors.description = `คำอธิบายยาวเกิน ${DESC_MAX} ตัวอักษร`;
+    if (firstWrong(errors)) return wrongRound(errors);
+    if (clean(e.name) === e.round.name && description === e.round.description && (e.image?.id ?? null) === (e.round.image?.id ?? null)) { setRoundEdit(null); return; }   // nothing changed
+    patchRound({ saving: true, errors: {}, general: "" });
+    const res = await attempt(() => updateProductRound(e.round.id, { name: clean(e.name), description, image: e.image?.id ?? null }));
+    if (res && isOk(res)) {
+      setRoundEdit(null);
+      await done(`บันทึก "${res.data.name}" แล้ว`);
+    } else if (res) {
+      const { fields, general } = refusedFields(res);
+      wrongRound(fields, general);
+    } else {
+      wrongRound({}, FAILED);
     }
   };
 
   const saveEdit = async () => {
     if (!edit) return;
-    const own = edit.kind === "round" ? rounds.find(r => r.id === edit.id) : tags.find(t => t.id === edit.id);
-    const problem = edit.kind === "round" ? roundError(edit.value, rounds.filter(r => r.id !== edit.id)) : tagError(edit.value, tags.filter(t => t.id !== edit.id));
-    const fail = (message: string) => { setEdit(e => (e ? { ...e, error: message } : e)); focusLater(`${edit.kind}-edit-${edit.id}`); };
+    const own = tags.find(t => t.id === edit.id);
+    const problem = tagError(edit.value, tags.filter(t => t.id !== edit.id));
+    const fail = (message: string) => { setEdit(e => (e ? { ...e, error: message } : e)); focusLater(`tag-edit-${edit.id}`); };
     if (problem) return fail(problem);
     if (own && clean(edit.value) === own.name) { setEdit(null); return; }   // nothing changed
     setBusy(true);
-    const res = await attempt(() => (edit.kind === "round" ? renameProductRound(edit.id, clean(edit.value)) : renameProductTag(edit.id, clean(edit.value))));
+    const res = await attempt(() => renameProductTag(edit.id, clean(edit.value)));
     setBusy(false);
     if (res && isOk(res)) {
       setEdit(null);
@@ -254,8 +365,8 @@ export default function ProductSettings() {
             <Card title="รอบพรีออเดอร์" subtitle='รอบคือหมวดสินค้าที่ชื่อมีคำว่า "พรีออเดอร์" หรือ "pre-order" หน้า Shop และช่องเลือกรอบในฟอร์มสินค้าอ่านรอบจากชื่อนี้ ลบรอบในหน้านี้ไม่ได้ เพราะ WooCommerce จะย้ายสินค้าในหมวดไปหมวดเริ่มต้นโดยไม่แจ้ง'>
               <div>
                 <Label htmlFor="round-new">เพิ่มรอบใหม่</Label>
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <div className="sm:flex-1">
+                <div className="flex flex-col gap-3 md:flex-row md:items-center">
+                  <div className="md:flex-1">
                     <Input
                       id="round-new"
                       value={newName}
@@ -264,10 +375,12 @@ export default function ProductSettings() {
                       onKeyDown={e => { if (e.key === "Enter") void addRound(); }}
                     />
                   </div>
-                  <Button className="sm:flex-none" onClick={() => void addRound()}>เพิ่มรอบ</Button>
+                  <RoundPicture id="round-new-image" value={newImage} emptyLabel="เลือกรูป (ไม่บังคับ)" onChange={p => { setNewImage(p); setNewImageError(""); }} onError={setNewImageError} onBusy={setNewUploading} />
+                  <Button className="md:flex-none" disabled={newUploading} onClick={() => void addRound()}>เพิ่มรอบ</Button>
                 </div>
                 <Err>{newError}</Err>
-                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">ชื่อต้องมีคำว่า "พรีออเดอร์" หรือ "pre-order" ไม่ซ้ำกับหมวดอื่น ยาวไม่เกิน {ROUND_MAX} ตัวอักษร</p>
+                <Err>{newImageError}</Err>
+                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">ชื่อต้องมีคำว่า "พรีออเดอร์" หรือ "pre-order" ไม่ซ้ำกับหมวดอื่น ยาวไม่เกิน {ROUND_MAX} ตัวอักษร รูปหมวดไม่บังคับ (แก้ทีหลังได้)</p>
               </div>
 
               {rounds.length === 0 ? (
@@ -276,17 +389,18 @@ export default function ProductSettings() {
                 <ul aria-label="รอบพรีออเดอร์" className="divide-y divide-gray-100 dark:divide-white/[0.05]">
                   {rounds.map(r => (
                     <li key={r.id} className="py-4 first:pt-0 last:pb-0">
-                      {edit?.kind === "round" && edit.id === r.id ? (
-                        <RenameRow edit={edit} label={`ชื่อใหม่ของ ${r.name}`} onChange={value => setEdit({ ...edit, value, error: "" })} onSave={() => void saveEdit()} onCancel={() => setEdit(null)} />
-                      ) : (
-                        <div className={ROW}>
+                      <div className={ROW}>
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-gray-200 bg-gray-50 dark:border-gray-800 dark:bg-white/[0.03]">
+                            {r.image ? <img src={r.image.url} alt="" className="size-full object-cover" /> : <CatIcon className="text-xl" />}
+                          </div>
                           <div className="min-w-0">
                             <p className="break-words font-medium text-gray-800 dark:text-white/90">{r.name}</p>
                             <p className="text-theme-xs text-gray-500 dark:text-gray-400">{r.count} สินค้า</p>
                           </div>
-                          <Button size="sm" variant="outline" className="sm:flex-none" onClick={() => startEdit("round", r.id, r.name)}>แก้ไขชื่อ<span className="sr-only"> {r.name}</span></Button>
                         </div>
-                      )}
+                        <Button size="sm" variant="outline" className="sm:flex-none" onClick={() => openRound(r)}>แก้ไข<span className="sr-only"> {r.name}</span></Button>
+                      </div>
                     </li>
                   ))}
                 </ul>
@@ -320,7 +434,7 @@ export default function ProductSettings() {
                               <p className="text-theme-xs text-gray-500 dark:text-gray-400">{t.count} สินค้า · ใช้คุมการแยกบิล ตั้งผ่านประเภทสินค้า</p>
                             </div>
                           </div>
-                        ) : edit?.kind === "tag" && edit.id === t.id ? (
+                        ) : edit?.id === t.id ? (
                           <RenameRow edit={edit} label={`ชื่อใหม่ของแท็ก ${t.name}`} onChange={value => setEdit({ ...edit, value, error: "" })} onSave={() => void saveEdit()} onCancel={() => setEdit(null)} />
                         ) : (
                           <div className={ROW}>
@@ -329,7 +443,7 @@ export default function ProductSettings() {
                               <p className="text-theme-xs text-gray-500 dark:text-gray-400">{t.count} สินค้า</p>
                             </div>
                             <div className="flex gap-2">
-                              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => startEdit("tag", t.id, t.name)}>แก้ไขชื่อ<span className="sr-only"> {t.name}</span></Button>
+                              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => startEdit(t.id, t.name)}>แก้ไขชื่อ<span className="sr-only"> {t.name}</span></Button>
                               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={freeTags.length < 2} onClick={() => setMerge({ tag: t, into: "", error: "" })}>รวมแท็ก<span className="sr-only"> {t.name}</span></Button>
                               <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={t.count > 0} onClick={() => setToDelete(t)}>ลบ<span className="sr-only"> {t.name}</span></Button>
                             </div>
@@ -357,6 +471,65 @@ export default function ProductSettings() {
       </div>
 
       {toast && <Toast message={toast} onHide={() => setToast("")} />}
+
+      <Modal isOpen={roundEdit !== null} onClose={() => { if (!roundEdit?.saving) setRoundEdit(null); }} className="m-4 w-full max-w-lg">
+        {roundEdit && (
+          <ModalPanel>
+            <ModalHeader>
+              <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">แก้ไขรอบพรีออเดอร์</h3>
+            </ModalHeader>
+            <ModalBody>
+              <div className="space-y-4">
+                <div>
+                  <Label htmlFor="round-edit-name">ชื่อรอบ</Label>
+                  <Input
+                    id="round-edit-name"
+                    value={roundEdit.name}
+                    error={!!roundEdit.errors.name}
+                    onChange={e => patchRound({ name: e.target.value }, { name: undefined })}
+                    onKeyDown={e => { if (e.key === "Enter") void saveRound(); }}
+                  />
+                  <Err>{roundEdit.errors.name}</Err>
+                  <p className="mt-2 break-all text-xs text-gray-500 dark:text-gray-400">ลิงก์หมวด: /product-category/{readable(roundEdit.round.slug)}/ (แก้ไม่ได้)</p>
+                </div>
+                <div>
+                  <Label>รูปหมวด</Label>
+                  <RoundPicture
+                    id="round-edit-image"
+                    big
+                    value={roundEdit.image}
+                    emptyLabel="เลือกรูป"
+                    disabled={roundEdit.saving}
+                    onChange={image => patchRound({ image }, { image: undefined })}
+                    onError={message => patchRound({}, { image: message })}
+                    onBusy={uploading => patchRound({ uploading })}
+                  />
+                  <Err>{roundEdit.errors.image}</Err>
+                  <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">แสดงในหมวดหมู่หน้า Home · JPG / PNG / WebP ไม่เกิน 2MB</p>
+                </div>
+                <div>
+                  <Label htmlFor="round-edit-description">คำอธิบาย</Label>
+                  <TextArea
+                    id="round-edit-description"
+                    rows={4}
+                    placeholder="ไม่บังคับ"
+                    value={roundEdit.description}
+                    error={!!roundEdit.errors.description}
+                    onChange={description => patchRound({ description }, { description: undefined })}
+                  />
+                  <Err>{roundEdit.errors.description}</Err>
+                  <p className={`mt-2 text-right text-xs ${roundEdit.description.trim().length > DESC_MAX ? "text-error-600" : "text-gray-500 dark:text-gray-400"}`}>{roundEdit.description.trim().length}/{DESC_MAX}</p>
+                </div>
+              </div>
+            </ModalBody>
+            <ModalFooter>
+              {roundEdit.general && <p role="alert" className="w-full text-sm text-error-600">{roundEdit.general}</p>}
+              <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={roundEdit.saving} onClick={() => setRoundEdit(null)}>ยกเลิก</Button>
+              <Button size="sm" className="flex-1 sm:flex-none" disabled={roundEdit.saving || roundEdit.uploading} onClick={() => void saveRound()}>{roundEdit.saving ? "กำลังบันทึก…" : "บันทึก"}</Button>
+            </ModalFooter>
+          </ModalPanel>
+        )}
+      </Modal>
 
       <Modal isOpen={merge !== null} onClose={() => { if (!mergeSaving) setMerge(null); }} className="m-4 w-full max-w-lg">
         {merge && (
