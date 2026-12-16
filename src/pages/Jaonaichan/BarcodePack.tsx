@@ -251,14 +251,14 @@ export default function BarcodePack() {
             }
             const matched = itemsRef.current.find(i => i.product_id === res.product_id);
             if (!matched) {
-                setScanResult({ ok: false, name: `Product ID ${res.product_id} not in this order` });
+                setScanResult({ ok: false, name: `สินค้า ${res.product_name} ไม่อยู่ในออเดอร์นี้` });
                 return;
             }
             // Check AND update in one synchronous block (no await in between). Two scans can be in flight at once and
             // scannedRef is otherwise only refreshed after React re-renders, so both would read the old count (2/1).
             const current = scannedRef.current[res.product_id] ?? [];
             if (current.length >= matched.qty) {
-                setScanResult({ ok: false, name: `${res.product_name} scanned enough already (${matched.qty}/${matched.qty})` });
+                setScanResult({ ok: false, name: `${res.product_name} สแกนครบแล้ว (${matched.qty}/${matched.qty})` });
                 return;
             }
             // one barcode = one unit: the server packs a barcode only once, so a repeat must not count toward the quantity
@@ -286,7 +286,7 @@ export default function BarcodePack() {
         const timer = setTimeout(async () => {
             try {
                 const el = document.getElementById(SCANNER_ELEMENT_ID);
-                if (!el) { setToast('Scanner element not ready.'); setCameraOpen(false); return; }
+                if (!el) { setToast('กล้องยังไม่พร้อม กรุณาลองใหม่'); setCameraOpen(false); return; }
                 const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID);
                 const onScan = async (barcode: string) => {
                     if (stopped) return;
@@ -482,7 +482,7 @@ export default function BarcodePack() {
                 setSelectedOrder(null);
             }
         } catch {
-            setToast('Failed to confirm pack.');
+            setToast('แพ็คไม่สำเร็จ กรุณาลองใหม่');
         } finally {
             setConfirming(false);
         }
@@ -894,10 +894,10 @@ export default function BarcodePack() {
                                         {(validating || scanResult) && (
                                             <div className="mt-2 flex items-center gap-2">
                                                 {validating
-                                                    ? <div className="flex items-center gap-1.5 text-xs text-gray-500"><div className="h-3 w-3 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />Checking…</div>
+                                                    ? <div className="flex items-center gap-1.5 text-xs text-gray-500"><div className="h-3 w-3 animate-spin rounded-full border-2 border-brand-500 border-t-transparent" />กำลังตรวจสอบ…</div>
                                                     : scanResult?.ok
-                                                    ? <Badge color="success" size="sm">✅ {scanResult.name ?? 'Matched'}</Badge>
-                                                    : <Badge color="error" size="sm">❌ {scanResult?.name ?? 'Barcode not recognised'}</Badge>
+                                                    ? <Badge color="success" size="sm">✅ {scanResult.name ?? 'สแกนสำเร็จ'}</Badge>
+                                                    : <Badge color="error" size="sm">❌ {scanResult?.name ?? 'ตรวจบาร์โค้ดไม่สำเร็จ กรุณาลองใหม่'}</Badge>
                                                 }
                                             </div>
                                         )}
