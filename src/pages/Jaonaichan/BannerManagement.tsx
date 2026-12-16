@@ -30,8 +30,12 @@ const CTA_MAX = 24;
 const ctaNeedsLink = (b: Banner) => b.ctaLabel.trim() !== "" && b.link.trim() === "";
 /** a heading is at most 2 lines */
 const twoLines = (v: string) => v.replace(/\r/g, "").split("\n").slice(0, 2).join("\n");
+/** the name is the position ("Banner 1" = first slide on the Shop); nobody types it, so it is renumbered after every move / delete and saved that way */
+const renumber = (list: Banner[]): Banner[] => list.map((b, i) => (b.title === `Banner ${i + 1}` ? b : { ...b, title: `Banner ${i + 1}` }));
 /** an older server does not send the text fields */
-const withText = (list: Banner[]): Banner[] => list.map(b => ({ ...b, heading: b.heading ?? "", subheading: b.subheading ?? "", ctaLabel: b.ctaLabel ?? "" }));
+const withText = (list: Banner[]): Banner[] => renumber(list.map(b => ({ ...b, heading: b.heading ?? "", subheading: b.subheading ?? "", ctaLabel: b.ctaLabel ?? "" })));
+/** a card's own content, without its position-derived name: moving a card is counted once (as "order"), not once per renamed card */
+const sig = (b: Banner | undefined) => (b ? JSON.stringify({ ...b, title: "" }) : "");
 const linkOk = (l: string) => l.trim() === "" || /^https?:\/\/\S+$/i.test(l.trim()) || (l.trim().startsWith("/") && !l.trim().startsWith("//") && !/[\s<>"]/.test(l.trim()));
 
 /** same rule as the server: 0 (the Shop slider does not move by itself) or a whole number of seconds, 2–60; null = not valid */
@@ -271,7 +275,7 @@ export default function BannerManagement() {
 
   // ── what changed since the last save (cards, deletions, order) ──
   const savedById = useMemo(() => new Map(saved.map(b => [b.id, b])), [saved]);
-  const changedIds = useMemo(() => new Set(banners.filter(b => JSON.stringify(savedById.get(b.id)) !== JSON.stringify(b)).map(b => b.id)), [banners, savedById]);
+  const changedIds = useMemo(() => new Set(banners.filter(b => sig(savedById.get(b.id)) !== sig(b)).map(b => b.id)), [banners, savedById]);
   const deleted = saved.filter(s => !banners.some(b => b.id === s.id)).length;
   const kept = banners.filter(b => savedById.has(b.id)).map(b => b.id).join();
   const reordered = kept !== saved.filter(s => banners.some(b => b.id === s.id)).map(s => s.id).join();
@@ -286,7 +290,8 @@ export default function BannerManagement() {
     if (secsNum === null) out.push({ id: "", field: "banner-interval", text: "เวลาเปลี่ยนสไลด์: ใส่ 0 (ไม่เลื่อนเอง) หรือจำนวนเต็ม 2–60" });
     banners.forEach(b => {
       if (!linkOk(b.link)) out.push({ id: b.id, field: `link-${b.id}`, text: `${b.title}: ลิงก์ต้องขึ้นต้นด้วย http(s):// หรือ /` });
-      if (ctaNeedsLink(b)) out.push({ id: b.id, field: `cta-${b.id}`, text: `${b.title}: ใส่ข้อความปุ่มได้เมื่อมี Banner Link — ปุ่มพาไปลิงก์นั้น` });
+      // a button label without a link: the cursor goes to the Banner Link, where the fix is typed (reviewer 15/12)
+      if (ctaNeedsLink(b)) out.push({ id: b.id, field: `link-${b.id}`, text: `${b.title}: ใส่ข้อความปุ่มได้เมื่อมี Banner Link — ปุ่มพาไปลิงก์นั้น` });
     });
     return out;
   }, [banners, secsNum]);
@@ -309,7 +314,7 @@ export default function BannerManagement() {
   const onDragEnd = (e: DragEndEvent) => {
     if (!e.over || e.active.id === e.over.id) return;
     setJustSaved(false);
-    setBanners(bs => arrayMove(bs, bs.findIndex(b => b.id === e.active.id), bs.findIndex(b => b.id === e.over!.id)));
+    setBanners(bs => renumber(arrayMove(bs, bs.findIndex(b => b.id === e.active.id), bs.findIndex(b => b.id === e.over!.id))));
   };
 
   const add = () => {
@@ -479,7 +484,7 @@ export default function BannerManagement() {
           if (confirm?.kind !== "delete") return;
           const id = confirm.id;
           setJustSaved(false);
-          setBanners(bs => bs.filter(b => b.id !== id));
+          setBanners(bs => renumber(bs.filter(b => b.id !== id)));
           setConfirm(null);
         }}
       />
