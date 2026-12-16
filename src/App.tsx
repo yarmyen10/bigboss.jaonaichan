@@ -16,6 +16,7 @@ const Home = lazy(() => import("./pages/Dashboard/Home"));
 const Order = lazy(() => import("./pages/Jaonaichan/Order"));
 const Bill2UnitPrices = lazy(() => import("./pages/Jaonaichan/Bill2UnitPrices"));
 const BannerManagement = lazy(() => import("./pages/Jaonaichan/BannerManagement"));
+const ProductSettings = lazy(() => import("./pages/Jaonaichan/ProductSettings"));
 const ProductManagement = lazy(() => import("./pages/Jaonaichan/ProductManagement"));
 const ProductForm = lazy(() => import("./pages/Jaonaichan/ProductForm"));
 const BarcodePack = lazy(() => import("./pages/Jaonaichan/BarcodePack"));
@@ -72,6 +73,7 @@ export default function App() {
               <Route path="/jaonaichan/settings/social-login" element={<SocialLoginSettings />} />
               <Route path="/jaonaichan/settings/rts-shipping" element={<RtsShippingSettings />} />
               <Route path="/jaonaichan/settings/banners" element={<BannerManagement />} />
+              <Route path="/jaonaichan/settings/products" element={<ProductSettings />} />
 
               {/* Others Page */}
               <Route path="/profile" element={<UserProfiles />} />

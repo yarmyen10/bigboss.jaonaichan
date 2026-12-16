@@ -83,6 +83,7 @@ const navItems: NavItem[] = [
       { name: "Social Login", path: "/jaonaichan/settings/social-login", pro: false },
       { name: "RTS Shipping", path: "/jaonaichan/settings/rts-shipping", pro: false },
       { name: "Banner Management", path: "/jaonaichan/settings/banners", pro: false },
+      { name: "ตั้งค่าสินค้า", path: "/jaonaichan/settings/products", pro: false },
     ],
   },
   // {
