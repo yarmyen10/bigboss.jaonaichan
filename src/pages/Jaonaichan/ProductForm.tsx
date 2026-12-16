@@ -201,12 +201,13 @@ interface ViewProps {
   detail: ProductDetail | null;
 }
 
-function FormView({ id, options, detail }: ViewProps) {
+function FormView({ id, options: loaded, detail }: ViewProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const flash = (location.state as { saved?: string } | null)?.saved ?? "";   // set by the create that brought us here
   const source = id === null ? detail : null;   // a new product with a detail = a copy of it
-  const [form, setForm] = useState<Form>(() => (source ? copyOf(source) : detail ? fromDetail(detail) : blank(options)));
+  const [options, setOptions] = useState(loaded);   // asked again when the window is focused again: a round made in the settings tab appears here
+  const [form, setForm] = useState<Form>(() => (source ? copyOf(source) : detail ? fromDetail(detail) : blank(loaded)));
   const [base, setBase] = useState(() => JSON.stringify(form));   // the form as it was loaded / last saved: "changed" is measured against it
   const [savedCode, setSavedCode] = useState(form.code);
   const [conflict, setConflict] = useState(source ? null : detail?.conflict ?? null);
@@ -228,6 +229,13 @@ function FormView({ id, options, detail }: ViewProps) {
   const busy = saving || uploading > 0;
   const code = form.code.trim();
   const taken = sku.taken && sku.code === code;
+
+  useEffect(() => {
+    let live = true;
+    const refresh = () => { getProductOptions().then(r => { if (live && r.success && r.data) setOptions(r.data); }).catch(() => undefined); };   // only the choices change; the form keeps what was typed and selected
+    window.addEventListener("focus", refresh);
+    return () => { live = false; window.removeEventListener("focus", refresh); };
+  }, []);
 
   useEffect(() => { if (flash) navigate(location.pathname, { replace: true, state: null }); }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- show the message once, not again on a reload
 
@@ -420,7 +428,8 @@ function FormView({ id, options, detail }: ViewProps) {
                       <svg className="pointer-events-none absolute right-3 top-1/2 size-5 -translate-y-1/2 text-gray-700 dark:text-gray-400" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.79175 7.396 10.0001 12.6043 15.2084 7.396" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
                     </div>
                     <Err>{errors.round}</Err>
-                    {options.rounds.length === 0 && <Hint>ยังไม่มีหมวดรอบพรีออเดอร์ — สร้างใน wp-admin ก่อน</Hint>}
+                    <a href="/jaonaichan/settings/products" target="_blank" rel="noopener" className="mt-2 inline-flex h-10 items-center text-sm font-medium text-brand-500 hover:text-brand-600">+ เพิ่มรอบ</a>
+                    {options.rounds.length === 0 && <Hint>ยังไม่มีหมวดรอบพรีออเดอร์ — กด "+ เพิ่มรอบ" เพื่อสร้าง</Hint>}
                   </div>
                 )}
                 {!options.ready && <Hint>ยังไม่มีหมวด Ready to ship ใน WooCommerce จึงเลือก Ready to Ship ไม่ได้</Hint>}

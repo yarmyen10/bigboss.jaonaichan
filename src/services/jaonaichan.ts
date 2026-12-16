@@ -7,6 +7,7 @@ import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse }
 import type {
     ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
 } from "../interfaces/product.jaonaichan";
+import type { ProductSettings, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag, TagMerged } from "../interfaces/product-settings.jaonaichan";
 
 export interface GetOrdersParams {
     page?: number;
@@ -607,4 +608,34 @@ export async function uploadProductImage(file: File): Promise<ProductUploadRespo
     body.append('file', file);
     const res = await apiFetch('/jaonaichan/v1/products/upload', { method: 'POST', body });
     return res.json();
+}
+
+// Product settings (rounds, tags, Ready to ship). A refusal comes back as WordPress's error body, not as a thrown error: check "success" in the answer.
+const SETTINGS = '/jaonaichan/v1/product-settings';
+const json = (body: object) => JSON.stringify(body);
+
+export async function getProductSettings(): Promise<SettingsResponse<ProductSettings>> {
+    return apiRequest(SETTINGS);
+}
+
+export async function createProductRound(name: string): Promise<SettingsResponse<SettingsRound>> {
+    return apiRequest(`${SETTINGS}/rounds`, { method: 'POST', body: json({ name }) });
+}
+
+export async function renameProductRound(id: number, name: string): Promise<SettingsResponse<SettingsRound>> {
+    return apiRequest(`${SETTINGS}/rounds/${id}`, { method: 'PUT', body: json({ name }) });
+}
+
+export async function renameProductTag(id: number, name: string): Promise<SettingsResponse<SettingsTag>> {
+    return apiRequest(`${SETTINGS}/tags/${id}`, { method: 'PUT', body: json({ name }) });
+}
+
+/** every product that has tag `id` gets `into`, then tag `id` is deleted */
+export async function mergeProductTag(id: number, into: number): Promise<SettingsResponse<TagMerged>> {
+    return apiRequest(`${SETTINGS}/tags/${id}/merge`, { method: 'POST', body: json({ into }) });
+}
+
+/** only a tag no product (except trashed ones) uses */
+export async function deleteProductTag(id: number): Promise<SettingsOk | SettingsRefused> {
+    return apiRequest(`${SETTINGS}/tags/${id}`, { method: 'DELETE' });
 }

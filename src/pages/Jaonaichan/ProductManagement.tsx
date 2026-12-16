@@ -267,7 +267,10 @@ export default function ProductManagement() {
       {deleting && <PageSpinner />}
 
       <div className="space-y-6">
-        <p className="-mt-4 text-sm text-gray-500 dark:text-gray-400">Product Management — รายการสินค้าทั้งหมดและการจัดการสต๊อก</p>
+        <div className="-mt-4 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-gray-500 dark:text-gray-400">Product Management — รายการสินค้าทั้งหมดและการจัดการสต๊อก</p>
+          <Link to="/jaonaichan/settings/products" className="inline-flex h-10 items-center text-sm font-medium text-brand-500 hover:text-brand-600">ตั้งค่า</Link>
+        </div>
 
         <section className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
           <div className="space-y-4 border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6">
