@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import PageBreadcrumb from "../../components/common/PageBreadCrumb";
+import PageHeader from "../../components/common/PageHeader";
 import PageMeta from "../../components/common/PageMeta";
 import PageSpinner from "../../components/common/PageSpinner";
 import DescriptionEditor from "../../components/form/DescriptionEditor";
@@ -369,12 +370,10 @@ function FormView({ id, options: loaded, detail }: ViewProps) {
   return (
     <>
       <PageMeta title={`${title} | Jaonaichan Admin`} description="Create or edit a product" />
-      <PageBreadcrumb pageTitle={title} />
-      {saving && <PageSpinner />}
-
-      <div className="space-y-6">
-        <div className="-mt-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-2">
+      <PageHeader
+        title={title}
+        description={
+          <div className="space-y-2 text-base">{/* text-base: keeps the line box around the badge as tall as before the row moved into PageHeader */}
             <Link to={LIST} className="inline-flex h-10 items-center gap-2 text-sm font-medium text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-white">
               <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m12 19-7-7 7-7" /><path d="M19 12H5" /></svg>
               กลับไปรายการสินค้า
@@ -382,12 +381,17 @@ function FormView({ id, options: loaded, detail }: ViewProps) {
             <p className="text-sm text-gray-500 dark:text-gray-400">กรอกข้อมูลสินค้าให้ครบถ้วนเพื่อแสดงบนหน้าร้านค้า</p>
             <StatusBadge published={published} />
           </div>
-          <div className="grid grid-cols-2 gap-3 sm:flex">
+        }
+        actions={
+          <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:self-start">
             <Button variant="outline" size="sm" disabled={busy} onClick={() => void save(false)}>บันทึกฉบับร่าง</Button>
             <Button size="sm" disabled={busy} startIcon={<CheckSvg />} onClick={() => void save(true)}>{!isNew && published ? "อัปเดต" : "เผยแพร่"}</Button>
           </div>
-        </div>
+        }
+      />
+      {saving && <PageSpinner />}
 
+      <div className="space-y-6">
         {notice?.kind === "saved" && (
           <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-success-200 bg-success-50 p-4 text-sm font-semibold text-success-700 dark:border-success-500/30 dark:bg-success-500/10 dark:text-success-500">
             <span className="flex items-center gap-2"><CheckSvg />{notice.text}</span>
