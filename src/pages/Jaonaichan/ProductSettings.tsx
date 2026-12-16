@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import PageBreadcrumb from "../../components/common/PageBreadCrumb";
+import PageHeader from "../../components/common/PageHeader";
 import PageMeta from "../../components/common/PageMeta";
 import PageSpinner from "../../components/common/PageSpinner";
 import Input from "../../components/form/input/InputField";
@@ -10,6 +10,7 @@ import Button from "../../components/ui/button/Button";
 import { Modal } from "../../components/ui/modal";
 import { AlertModal } from "../../components/ui/modal/AlertModal";
 import { ModalBody, ModalFooter, ModalHeader, ModalPanel } from "../../components/ui/modal/ModalSections";
+import Toast from "../../components/ui/toast/Toast";
 import { LockIcon, SearchOneIcon } from "../../icons";
 import type { ProductSettings as Settings, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag } from "../../interfaces/product-settings.jaonaichan";
 import { createProductRound, deleteProductTag, getProductSettings, mergeProductTag, renameProductRound, renameProductTag } from "../../services/jaonaichan";
@@ -147,11 +148,6 @@ export default function ProductSettings() {
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => { if (data && !typed) setNewName(data.nextRound); }, [data, typed]);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(""), 3000);
-    return () => clearTimeout(t);
-  }, [toast]);
 
   const rounds = useMemo(() => data?.rounds ?? [], [data]);
   const tags = useMemo(() => data?.tags ?? [], [data]);
@@ -237,15 +233,14 @@ export default function ProductSettings() {
   return (
     <>
       <PageMeta title="ตั้งค่าสินค้า | Jaonaichan Admin" description="Pre-order rounds, product tags and the Ready to ship category" />
-      <PageBreadcrumb pageTitle="ตั้งค่าสินค้า" />
+      <PageHeader
+        title="ตั้งค่าสินค้า"
+        description="รอบพรีออเดอร์ แท็ก และหมวด Ready to ship ที่ฟอร์มสินค้ากับหน้า Shop ใช้อยู่"
+        actions={<Link to="/jaonaichan/products" className="inline-flex h-10 shrink-0 items-center whitespace-nowrap text-sm font-medium text-brand-500 hover:text-brand-600">← การจัดการสินค้า</Link>}
+      />
       {busy && <PageSpinner />}
 
       <div className="space-y-6">
-        <div className="-mt-4 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm text-gray-500 dark:text-gray-400">รอบพรีออเดอร์ แท็ก และหมวด Ready to ship ที่ฟอร์มสินค้ากับหน้า Shop ใช้อยู่</p>
-          <Link to="/jaonaichan/products" className="inline-flex h-10 items-center text-sm font-medium text-brand-500 hover:text-brand-600">← การจัดการสินค้า</Link>
-        </div>
-
         {loading ? (
           <p className="py-12 text-center text-sm text-gray-400">กำลังโหลดการตั้งค่า…</p>
         ) : loadError || !data ? (
@@ -361,12 +356,7 @@ export default function ProductSettings() {
         )}
       </div>
 
-      {toast && (
-        <div role="status" className="fixed inset-x-4 bottom-4 z-50 flex items-center gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-lg dark:border-gray-800 dark:bg-gray-900 sm:inset-x-auto sm:right-6">
-          <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-success-50 text-success-600 dark:bg-success-500/15 dark:text-success-500">✓</span>
-          <p className="text-sm font-medium text-gray-800 dark:text-white/90">{toast}</p>
-        </div>
-      )}
+      {toast && <Toast message={toast} onHide={() => setToast("")} />}
 
       <Modal isOpen={merge !== null} onClose={() => { if (!mergeSaving) setMerge(null); }} className="m-4 w-full max-w-lg">
         {merge && (

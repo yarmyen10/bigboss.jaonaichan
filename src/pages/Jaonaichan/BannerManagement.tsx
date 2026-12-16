@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import PageBreadcrumb from "../../components/common/PageBreadCrumb";
+import PageHeader from "../../components/common/PageHeader";
 import PageMeta from "../../components/common/PageMeta";
 import PageSpinner from "../../components/common/PageSpinner";
 import Input from "../../components/form/input/InputField";
@@ -385,12 +385,10 @@ export default function BannerManagement() {
   return (
     <>
       <PageMeta title="Banner Management | Jaonaichan Admin" description="Manage the promotion banners shown on the Shop page" />
-      <PageBreadcrumb pageTitle="Banner Management" />
+      <PageHeader title="Banner Management" description="จัดการแบนเนอร์โปรโมชั่นที่แสดงบนหน้า Shop" />
       {saving && <PageSpinner />}
 
       <div className="space-y-6">
-        <p className="-mt-4 text-sm text-gray-500 dark:text-gray-400">จัดการแบนเนอร์โปรโมชั่นที่แสดงบนหน้า Shop</p>
-
         <section className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6">
           <div>
             <h2 className="font-semibold text-gray-800 dark:text-white/90">แบนเนอร์ทั้งหมด</h2>

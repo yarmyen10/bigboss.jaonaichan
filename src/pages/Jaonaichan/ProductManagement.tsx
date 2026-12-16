@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
-import PageBreadcrumb from "../../components/common/PageBreadCrumb";
+import PageHeader from "../../components/common/PageHeader";
 import PageMeta from "../../components/common/PageMeta";
 import PageSpinner from "../../components/common/PageSpinner";
 import Input from "../../components/form/input/InputField";
@@ -12,6 +12,7 @@ import { AlertModal } from "../../components/ui/modal/AlertModal";
 import { ModalBody, ModalFooter, ModalHeader, ModalPanel } from "../../components/ui/modal/ModalSections";
 import { CatIcon, DogIcon } from "../../components/ui/PetIcons";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "../../components/ui/table";
+import Toast from "../../components/ui/toast/Toast";
 import { AlertIcon, CopyIcon, DownloadIcon, GearIcon, PencilIcon, PlusIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
 import type { PetType, Product, ProductType } from "../../interfaces/product.jaonaichan";
 import { deleteProduct, getProducts, restoreProduct } from "../../services/jaonaichan";
@@ -226,11 +227,6 @@ export default function ProductManagement() {
     }
   }, [inTrash]);
   useEffect(() => { void load(); }, [load]);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), toast.ms);
-    return () => clearTimeout(t);
-  }, [toast]);
   const waiting = loading || (listIsTrash !== inTrash && !loadError);   // the rows on screen are of the other list until the new one arrives
 
   // a new search / filter starts again from page 1 — in the same update, so the old page number never shows for a moment
@@ -300,15 +296,14 @@ export default function ProductManagement() {
   return (
     <>
       <PageMeta title="การจัดการสินค้า | Jaonaichan Admin" description="Product list: search, filter, export and remove products" />
-      <PageBreadcrumb pageTitle="การจัดการสินค้า" />
+      <PageHeader
+        title="การจัดการสินค้า"
+        description="Product Management — รายการสินค้าทั้งหมดและการจัดการสต๊อก"
+        actions={<Link to="/jaonaichan/settings/products" aria-label="ตั้งค่า" title="ตั้งค่า" className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-brand-500 hover:bg-gray-100 hover:text-brand-600 dark:hover:bg-white/[0.06]"><GearIcon className="size-6" aria-hidden="true" /></Link>}
+      />
       {(deleting || restoring) && <PageSpinner />}
 
       <div className="space-y-6">
-        <div className="-mt-4 flex items-center justify-between gap-2">
-          <p className="text-sm text-gray-500 dark:text-gray-400">Product Management — รายการสินค้าทั้งหมดและการจัดการสต๊อก</p>
-          <Link to="/jaonaichan/settings/products" aria-label="ตั้งค่า" title="ตั้งค่า" className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-brand-500 hover:bg-gray-100 hover:text-brand-600 dark:hover:bg-white/[0.06]"><GearIcon className="size-6" aria-hidden="true" /></Link>
-        </div>
-
         <section className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
           <div className="space-y-4 border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -427,12 +422,7 @@ export default function ProductManagement() {
         </p>
       </div>
 
-      {toast && (
-        <div role="status" className="fixed inset-x-4 bottom-4 z-50 flex items-center gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-lg dark:border-gray-800 dark:bg-gray-900 sm:inset-x-auto sm:right-6">
-          <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-success-50 text-success-600 dark:bg-success-500/15 dark:text-success-500">✓</span>
-          <p className="text-sm font-medium text-gray-800 dark:text-white/90">{toast.text}</p>
-        </div>
-      )}
+      {toast && <Toast message={toast.text} ms={toast.ms} onHide={() => setToast(null)} />}
 
       <Modal isOpen={exportOpen} onClose={() => setExportOpen(false)} className="m-4 w-full max-w-lg">
         <ModalPanel>
