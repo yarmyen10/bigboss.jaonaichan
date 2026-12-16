@@ -4,6 +4,19 @@ export interface SettingsRound {
   id: number;
   name: string;
   count: number;
+  /** the category's link part, URL-encoded as WordPress stores it; shown, never edited or sent */
+  slug: string;
+  /** plain text, up to 500 characters ("" = none) */
+  description: string;
+  /** thumbnail (150px) of the category picture; id is the attachment id a save sends back */
+  image: { id: number; url: string } | null;
+}
+
+/** what a round save sends: name always; description is a string ("" clears it); image is an attachment id or null (remove); a missing key leaves it as it is */
+export interface RoundInput {
+  name: string;
+  description?: string;
+  image?: number | null;
 }
 
 export interface SettingsTag {

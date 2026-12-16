@@ -7,7 +7,7 @@ import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse }
 import type {
     ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductRestoreResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
 } from "../interfaces/product.jaonaichan";
-import type { ProductSettings, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag, TagMerged } from "../interfaces/product-settings.jaonaichan";
+import type { ProductSettings, RoundInput, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag, TagMerged } from "../interfaces/product-settings.jaonaichan";
 
 export interface GetOrdersParams {
     page?: number;
@@ -624,12 +624,12 @@ export async function getProductSettings(): Promise<SettingsResponse<ProductSett
     return apiRequest(SETTINGS);
 }
 
-export async function createProductRound(name: string): Promise<SettingsResponse<SettingsRound>> {
-    return apiRequest(`${SETTINGS}/rounds`, { method: 'POST', body: json({ name }) });
+export async function createProductRound(input: RoundInput): Promise<SettingsResponse<SettingsRound>> {
+    return apiRequest(`${SETTINGS}/rounds`, { method: 'POST', body: json(input) });
 }
 
-export async function renameProductRound(id: number, name: string): Promise<SettingsResponse<SettingsRound>> {
-    return apiRequest(`${SETTINGS}/rounds/${id}`, { method: 'PUT', body: json({ name }) });
+export async function updateProductRound(id: number, input: RoundInput): Promise<SettingsResponse<SettingsRound>> {
+    return apiRequest(`${SETTINGS}/rounds/${id}`, { method: 'PUT', body: json(input) });
 }
 
 export async function renameProductTag(id: number, name: string): Promise<SettingsResponse<SettingsTag>> {
