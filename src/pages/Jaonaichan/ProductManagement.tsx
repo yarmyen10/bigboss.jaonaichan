@@ -12,7 +12,7 @@ import { AlertModal } from "../../components/ui/modal/AlertModal";
 import { ModalBody, ModalFooter, ModalHeader, ModalPanel } from "../../components/ui/modal/ModalSections";
 import { CatIcon, DogIcon } from "../../components/ui/PetIcons";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "../../components/ui/table";
-import { AlertIcon, CopyIcon, DownloadIcon, PencilIcon, PlusIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
+import { AlertIcon, CopyIcon, DownloadIcon, GearIcon, PencilIcon, PlusIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
 import type { PetType, Product, ProductType } from "../../interfaces/product.jaonaichan";
 import { deleteProduct, getProducts, restoreProduct } from "../../services/jaonaichan";
 
@@ -304,9 +304,9 @@ export default function ProductManagement() {
       {(deleting || restoring) && <PageSpinner />}
 
       <div className="space-y-6">
-        <div className="-mt-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="-mt-4 flex items-center justify-between gap-2">
           <p className="text-sm text-gray-500 dark:text-gray-400">Product Management — รายการสินค้าทั้งหมดและการจัดการสต๊อก</p>
-          <Link to="/jaonaichan/settings/products" className="inline-flex h-10 items-center text-sm font-medium text-brand-500 hover:text-brand-600">ตั้งค่า</Link>
+          <Link to="/jaonaichan/settings/products" aria-label="ตั้งค่า" title="ตั้งค่า" className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-brand-500 hover:bg-gray-100 hover:text-brand-600 dark:hover:bg-white/[0.06]"><GearIcon className="size-6" aria-hidden="true" /></Link>
         </div>
 
         <section className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
