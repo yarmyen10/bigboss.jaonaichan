@@ -5,7 +5,7 @@ import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../inter
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
 import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse } from "../interfaces/banner.jaonaichan";
 import type {
-    ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
+    ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductRestoreResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
 } from "../interfaces/product.jaonaichan";
 import type { ProductSettings, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag, TagMerged } from "../interfaces/product-settings.jaonaichan";
 
@@ -570,13 +570,19 @@ export async function uploadBannerImage(file: File): Promise<BannerUploadRespons
 }
 
 // Product Management (list)
-export async function getProducts(): Promise<ProductListResponse> {
-    return apiRequest('/jaonaichan/v1/products');
+/** `trash` = only the products in the trash */
+export async function getProducts(trash = false): Promise<ProductListResponse> {
+    return apiRequest(`/jaonaichan/v1/products${trash ? '?status=trash' : ''}`);
 }
 
-/** moves the product to the trash (it can be restored in wp-admin) */
+/** moves the product to the trash (restoreProduct brings it back) */
 export async function deleteProduct(id: number): Promise<ProductDeleteResponse> {
     return apiRequest(`/jaonaichan/v1/products/${id}`, { method: 'DELETE' });
+}
+
+/** takes a product out of the trash; it comes back as a draft */
+export async function restoreProduct(id: number): Promise<ProductRestoreResponse> {
+    return apiRequest(`/jaonaichan/v1/products/${id}/restore`, { method: 'POST' });
 }
 
 // Product Management (form). A refusal comes back as WordPress's error body, not as a thrown error: check "success" in the answer.

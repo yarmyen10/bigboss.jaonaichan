@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import PageBreadcrumb from "../../components/common/PageBreadCrumb";
 import PageMeta from "../../components/common/PageMeta";
@@ -12,12 +12,12 @@ import { AlertModal } from "../../components/ui/modal/AlertModal";
 import { ModalBody, ModalFooter, ModalHeader, ModalPanel } from "../../components/ui/modal/ModalSections";
 import { CatIcon, DogIcon } from "../../components/ui/PetIcons";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "../../components/ui/table";
-import { AlertIcon, CopyIcon, DownloadIcon, PencilIcon, PlusIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
+import { AlertIcon, CopyIcon, DownloadIcon, GearIcon, PencilIcon, PlusIcon, SearchOneIcon, TrashBinIcon } from "../../icons";
 import type { PetType, Product, ProductType } from "../../interfaces/product.jaonaichan";
-import { deleteProduct, getProducts } from "../../services/jaonaichan";
+import { deleteProduct, getProducts, restoreProduct } from "../../services/jaonaichan";
 
 // Spec: vault Specs/2026-12-09-product-management.md (phase 1 = this list, phase 2 = Add / Edit a Simple product: ProductForm.tsx). Designer's package: list.html / list.js / styles.css on the Trello card.
-// Duplicate comes with phase 4 (no button yet); a Variable product opens an Edit page that sends you to wp-admin until phase 3. Filtering runs here, on the whole list (like the mock).
+// Filtering runs here, on the whole list (like the mock). "ถังขยะ" (a status filter) asks the server for the trashed products instead: a row there only has กู้คืน, which brings the product back as a draft. Nothing is ever erased for good.
 
 const PAGE_SIZE = 20;
 const TYPE_LABEL: Record<ProductType, string> = { preorder: "Pre Order", ready: "Ready to Ship" };
@@ -33,11 +33,14 @@ const TYPE_OPTIONS: { value: "all" | ProductType; label: string }[] = [
   { value: "preorder", label: "Pre Order" },
   { value: "ready", label: "Ready to Ship" },
 ];
-const STATUS_OPTIONS: { value: "all" | Product["status"]; label: string }[] = [
+type StatusFilter = "all" | Product["status"] | "trash";
+const STATUS_OPTIONS: { value: StatusFilter; label: string }[] = [
   { value: "all", label: "ทั้งหมด" },
   { value: "published", label: "เผยแพร่แล้ว" },
   { value: "draft", label: "ฉบับร่าง" },
+  { value: "trash", label: "ถังขยะ" },
 ];
+const RESTORED = "กู้คืนแล้ว เป็นฉบับร่าง — เปิดแก้ไขแล้วกดเผยแพร่";
 const PET_OPTIONS: { value: "all" | PetType; label: string }[] = [
   { value: "all", label: "ทั้งหมด" },
   { value: "cat", label: PET_LABEL.cat },
@@ -123,6 +126,8 @@ function TypeCell({ p }: { p: Product }) {
   );
 }
 
+const TrashBadge = () => <Badge size="sm" color="light">ในถังขยะ</Badge>;
+
 function StatusCell({ p }: { p: Product }) {
   const published = p.status === "published";
   return (
@@ -169,6 +174,15 @@ function RowActions({ p, onDelete }: { p: Product; onDelete: () => void }) {
   );
 }
 
+/** the only thing a trashed row offers */
+function RestoreButton({ p, onClick }: { p: Product; onClick: () => void }) {
+  return (
+    <div className="flex shrink-0 items-center justify-end">
+      <Button variant="outline" size="sm" className="shrink-0 whitespace-nowrap" onClick={onClick} aria-label={`กู้คืนสินค้า ${p.name}`}>กู้คืน</Button>
+    </div>
+  );
+}
+
 const TH = "whitespace-nowrap p-4 text-start text-theme-xs font-medium text-gray-500 first:pl-6 last:pr-6 dark:text-gray-400";
 const TD = "p-4 text-theme-sm first:pl-6 last:pr-6";
 
@@ -180,36 +194,44 @@ export default function ProductManagement() {
   const [loadError, setLoadError] = useState(false);
   const [q, setQ] = useState("");
   const [type, setType] = useState<"all" | ProductType>("all");
-  const [status, setStatus] = useState<"all" | Product["status"]>("all");
+  const [status, setStatus] = useState<StatusFilter>("all");
   const [pet, setPet] = useState<"all" | PetType>("all");
   const [page, setPage] = useState(1);
   const [toDelete, setToDelete] = useState<Product | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
-  const [toast, setToast] = useState("");
+  const [restoring, setRestoring] = useState(false);
+  const [toast, setToast] = useState<{ text: string; ms: number } | null>(null);
   const [error, setError] = useState("");
+  const [listIsTrash, setListIsTrash] = useState(false);   // which list `products` holds right now
+  const inTrash = status === "trash";
+  const latest = useRef(0);   // a slow answer for the list we just left must not replace the one we are on
 
   const load = useCallback(async () => {
+    const mine = ++latest.current;
     setLoading(true);
     setLoadError(false);
     try {
-      const res = await getProducts();
+      const res = await getProducts(inTrash);
+      if (mine !== latest.current) return;
       if (!res.success || !res.data) throw new Error(res.message || "load failed");
       setProducts(res.data);
+      setListIsTrash(inTrash);
     } catch (err) {
       if (import.meta.env.DEV) console.error(err);
-      setLoadError(true);
+      if (mine === latest.current) setLoadError(true);
     } finally {
-      setLoading(false);
+      if (mine === latest.current) setLoading(false);
     }
-  }, []);
+  }, [inTrash]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(""), 3000);
+    const t = setTimeout(() => setToast(null), toast.ms);
     return () => clearTimeout(t);
   }, [toast]);
+  const waiting = loading || (listIsTrash !== inTrash && !loadError);   // the rows on screen are of the other list until the new one arrives
 
   // a new search / filter starts again from page 1 — in the same update, so the old page number never shows for a moment
   const reset = <T,>(set: (v: T) => void) => (v: T) => { set(v); setPage(1); };
@@ -219,9 +241,9 @@ export default function ProductManagement() {
     return products.filter(p =>
       (!s || p.code.toLowerCase().includes(s) || p.name.toLowerCase().includes(s)) &&
       (type === "all" || p.type === type) &&
-      (status === "all" || p.status === status) &&
+      (status === "all" || inTrash || p.status === status) &&
       (pet === "all" || p.pet === pet));
-  }, [products, q, type, status, pet]);
+  }, [products, q, type, status, inTrash, pet]);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const cur = Math.min(page, pages);
   const shown = rows.slice((cur - 1) * PAGE_SIZE, cur * PAGE_SIZE);
@@ -232,12 +254,27 @@ export default function ProductManagement() {
       const res = await deleteProduct(p.id);
       if (!res.success) { setError(res.message || "ลบไม่สำเร็จ กรุณาลองใหม่"); return; }
       setProducts(ps => ps.filter(x => x.id !== p.id));
-      setToast("ลบสินค้าเรียบร้อยแล้ว (ย้ายไปถังขยะ)");
+      setToast({ text: "ลบสินค้าเรียบร้อยแล้ว (ย้ายไปถังขยะ)", ms: 3000 });
     } catch (err) {
       if (import.meta.env.DEV) console.error(err);
       setError("ลบไม่สำเร็จ กรุณาลองใหม่");
     } finally {
       setDeleting(false);
+    }
+  };
+
+  const restore = async (p: Product) => {
+    setRestoring(true);
+    try {
+      const res = await restoreProduct(p.id);
+      if (!res.success) { setError(res.message || "กู้คืนไม่สำเร็จ กรุณาลองใหม่"); void load(); return; }   // 404 / 422: the trash is not what we thought, so read it again
+      setProducts(ps => ps.filter(x => x.id !== p.id));
+      setToast({ text: RESTORED, ms: 6000 });
+    } catch (err) {
+      if (import.meta.env.DEV) console.error(err);
+      setError("กู้คืนไม่สำเร็จ กรุณาลองใหม่");
+    } finally {
+      setRestoring(false);
     }
   };
 
@@ -251,7 +288,7 @@ export default function ProductManagement() {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([head, ...body]), "Products");
       XLSX.writeFile(wb, `products-${new Date().toLocaleDateString("sv-SE")}.xlsx`);   // sv-SE = yyyy-mm-dd, in the local time zone
       setExportOpen(false);
-      setToast("ดาวน์โหลดไฟล์ Excel สำเร็จ");
+      setToast({ text: "ดาวน์โหลดไฟล์ Excel สำเร็จ", ms: 3000 });
     } catch (err) {
       if (import.meta.env.DEV) console.error(err);
       setError("ส่งออกไม่สำเร็จ กรุณาลองใหม่");
@@ -264,12 +301,12 @@ export default function ProductManagement() {
     <>
       <PageMeta title="การจัดการสินค้า | Jaonaichan Admin" description="Product list: search, filter, export and remove products" />
       <PageBreadcrumb pageTitle="การจัดการสินค้า" />
-      {deleting && <PageSpinner />}
+      {(deleting || restoring) && <PageSpinner />}
 
       <div className="space-y-6">
-        <div className="-mt-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="-mt-4 flex items-center justify-between gap-2">
           <p className="text-sm text-gray-500 dark:text-gray-400">Product Management — รายการสินค้าทั้งหมดและการจัดการสต๊อก</p>
-          <Link to="/jaonaichan/settings/products" className="inline-flex h-10 items-center text-sm font-medium text-brand-500 hover:text-brand-600">ตั้งค่า</Link>
+          <Link to="/jaonaichan/settings/products" aria-label="ตั้งค่า" title="ตั้งค่า" className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg text-brand-500 hover:bg-gray-100 hover:text-brand-600 dark:hover:bg-white/[0.06]"><GearIcon className="size-6" aria-hidden="true" /></Link>
         </div>
 
         <section className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
@@ -281,7 +318,7 @@ export default function ProductManagement() {
                 <Input id="product-search" value={q} placeholder="ค้นหารหัสสินค้า หรือ ชื่อสินค้า" className="pl-11" onChange={e => reset(setQ)(e.target.value)} />
               </div>
               <div className="flex gap-3">
-                <Button variant="outline" size="sm" className="flex-1 sm:flex-none" startIcon={<DownloadIcon className="size-5 shrink-0" />} disabled={loading || rows.length === 0} onClick={() => setExportOpen(true)}>
+                <Button variant="outline" size="sm" className="flex-1 sm:flex-none" startIcon={<DownloadIcon className="size-5 shrink-0" />} disabled={waiting || inTrash || rows.length === 0} onClick={() => setExportOpen(true)}>
                   Export
                 </Button>
                 <Link to="/jaonaichan/products/new" className="inline-flex flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-lg bg-brand-500 px-4 py-3 text-sm text-white shadow-theme-xs transition hover:bg-brand-600 sm:flex-none">
@@ -295,9 +332,10 @@ export default function ProductManagement() {
               <Seg label="สถานะ" value={status} options={STATUS_OPTIONS} onChange={reset(setStatus)} />
               <Seg label="สัตว์เลี้ยง" value={pet} options={PET_OPTIONS} onChange={reset(setPet)} />
             </div>
+            {inTrash && <p className="text-sm text-gray-500 dark:text-gray-400">สินค้าในถังขยะ — กด "กู้คืน" เพื่อนำกลับมาเป็นฉบับร่าง (ยังไม่แสดงบนหน้าร้านจนกว่าจะเผยแพร่)</p>}
           </div>
 
-          {loading ? (
+          {waiting ? (
             <p className="py-12 text-center text-sm text-gray-400">กำลังโหลดสินค้า…</p>
           ) : loadError ? (
             <div className="py-12 text-center">
@@ -306,7 +344,7 @@ export default function ProductManagement() {
             </div>
           ) : rows.length === 0 ? (
             <div className="px-4 py-12 text-center sm:px-6">
-              <p className="font-semibold text-gray-800 dark:text-white/90">{products.length ? "ไม่พบสินค้าที่ค้นหา" : "ยังไม่มีสินค้า"}</p>
+              <p className="font-semibold text-gray-800 dark:text-white/90">{products.length ? "ไม่พบสินค้าที่ค้นหา" : inTrash ? "ถังขยะว่างเปล่า" : "ยังไม่มีสินค้า"}</p>
               {products.length > 0 && <p className="text-sm text-gray-500 dark:text-gray-400">ลองเปลี่ยนคำค้นหาหรือตัวกรองดูอีกครั้ง</p>}
             </div>
           ) : (
@@ -335,8 +373,8 @@ export default function ProductManagement() {
                         <TableCell className={TD}><TypeCell p={p} /></TableCell>
                         <TableCell className={TD}><PetChip pet={p.pet} /></TableCell>
                         <TableCell className={TD}><Stock n={p.stock} /></TableCell>
-                        <TableCell className={TD}><StatusCell p={p} /></TableCell>
-                        <TableCell className={`${TD} text-end`}><RowActions p={p} onDelete={() => setToDelete(p)} /></TableCell>
+                        <TableCell className={TD}>{inTrash ? <TrashBadge /> : <StatusCell p={p} />}</TableCell>
+                        <TableCell className={`${TD} text-end`}>{inTrash ? <RestoreButton p={p} onClick={() => void restore(p)} /> : <RowActions p={p} onDelete={() => setToDelete(p)} />}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -355,7 +393,7 @@ export default function ProductManagement() {
                           <p className="break-words font-semibold text-gray-800 dark:text-white/90">{p.name}</p>
                         </div>
                       </div>
-                      <StatusCell p={p} />
+                      {inTrash ? <TrashBadge /> : <StatusCell p={p} />}
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
@@ -363,7 +401,7 @@ export default function ProductManagement() {
                         <PetChip pet={p.pet} />
                         <span className="whitespace-nowrap text-theme-sm text-gray-500 dark:text-gray-400">คลัง: <Stock n={p.stock} /></span>
                       </div>
-                      <RowActions p={p} onDelete={() => setToDelete(p)} />
+                      {inTrash ? <RestoreButton p={p} onClick={() => void restore(p)} /> : <RowActions p={p} onDelete={() => setToDelete(p)} />}
                     </div>
                   </li>
                 ))}
@@ -385,14 +423,14 @@ export default function ProductManagement() {
         <p className="text-theme-xs text-gray-500 dark:text-gray-400">
           เคล็ดลับ: ฉบับร่างไม่แสดงบนหน้าร้านเสมอ ส่วนสินค้าที่เผยแพร่แล้วแต่ "ซ่อนจากหน้าร้าน" จะไม่ขึ้นใน Shop / หมวด / ค้นหา ·
           ประเภท Ready to Ship ดูจากแท็ก rts (ตัวเดียวกับที่ระบบบิลใช้แยกออเดอร์) ถ้าขึ้น "แท็กกับหมวดไม่ตรงกัน" แปลว่าหน้า Shop (ดูจากหมวด) กับบิล (ดูจากแท็ก) มองสินค้านี้ไม่ตรงกัน ให้กดแก้ไขแล้วบันทึก ระบบจัดหมวดกับแท็กให้ตรงกับประเภทที่เลือก ·
-          ลบ = ย้ายไปถังขยะ กู้คืนได้ที่ wp-admin → สินค้า → ถังขยะ
+          ลบ = ย้ายไปถังขยะ กู้คืนได้ที่ตัวกรองสถานะ "ถังขยะ" ในหน้านี้ (กลับมาเป็นฉบับร่าง)
         </p>
       </div>
 
       {toast && (
         <div role="status" className="fixed inset-x-4 bottom-4 z-50 flex items-center gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-lg dark:border-gray-800 dark:bg-gray-900 sm:inset-x-auto sm:right-6">
           <span aria-hidden="true" className="flex size-6 shrink-0 items-center justify-center rounded-full bg-success-50 text-success-600 dark:bg-success-500/15 dark:text-success-500">✓</span>
-          <p className="text-sm font-medium text-gray-800 dark:text-white/90">{toast}</p>
+          <p className="text-sm font-medium text-gray-800 dark:text-white/90">{toast.text}</p>
         </div>
       )}
 
@@ -424,7 +462,7 @@ export default function ProductManagement() {
         onClose={() => setToDelete(null)}
         variant="error"
         title="ยืนยันการลบสินค้า"
-        message={toDelete ? `คุณต้องการลบ "${toDelete.name}"${toDelete.code ? ` (${toDelete.code})` : ""} ใช่หรือไม่? สินค้าจะถูกย้ายไปถังขยะ และกู้คืนได้ที่ wp-admin → สินค้า → ถังขยะ` : ""}
+        message={toDelete ? `คุณต้องการลบ "${toDelete.name}"${toDelete.code ? ` (${toDelete.code})` : ""} ใช่หรือไม่? สินค้าจะถูกย้ายไปถังขยะ และกู้คืนได้ที่ตัวกรองสถานะ "ถังขยะ" ในหน้านี้` : ""}
         confirmLabel="ลบสินค้า"
         cancelLabel="ยกเลิก"
         onConfirm={() => { const p = toDelete; setToDelete(null); if (p) void remove(p); }}

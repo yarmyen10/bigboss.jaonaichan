@@ -1,5 +1,6 @@
 export type ProductType = "preorder" | "ready";
 export type PetType = "cat" | "dog" | "both";
+export type StockStatus = "instock" | "outofstock" | "onbackorder";
 
 /** One row of the product list (theme src/api/products_api.php). */
 export interface Product {
@@ -34,6 +35,9 @@ export interface ProductDeleteResponse {
   success?: boolean;
   message?: string;
 }
+
+/** POST /products/:id/restore: `{ success: true }`, or WordPress's error body (404 product_not_found, 422 not_in_trash) */
+export type ProductRestoreResponse = ProductDeleteResponse;
 
 // ---- the form (create / edit a Simple product) ----
 
@@ -83,6 +87,8 @@ export interface ProductDetail {
   salePrice: string;
   stockManaged: boolean;
   stockQty: string;
+  /** what the shop knows now. Only the admin's choice when stock is not counted; "onbackorder" is only ever set in wp-admin */
+  stockStatus: StockStatus;
   image: ProductImage | null;
   gallery: ProductImage[];
   /** html for the editor, already cleaned by the server */
@@ -95,8 +101,10 @@ export interface ProductDetail {
 }
 
 /** What a save sends: the same keys, the images as attachment ids. */
-export type ProductInput = Omit<ProductDetail, "id" | "image" | "gallery" | "conflict" | "editUrl" | "dataType" | "editable"> & {
+export type ProductInput = Omit<ProductDetail, "id" | "image" | "gallery" | "conflict" | "editUrl" | "dataType" | "editable" | "stockStatus"> & {
   dataType: "simple" | "variable";
+  /** Simple + stock not counted only (the server ignores it otherwise). Left out = the server keeps what the product has */
+  stockStatus?: "instock" | "outofstock";
   image: number | null;
   gallery: number[];
   /** create only: the product this one is a copy of (the server takes from it what the form does not show) */

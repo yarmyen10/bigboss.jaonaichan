@@ -9,6 +9,7 @@ interface ButtonProps {
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void; // Click handler
   disabled?: boolean; // Disabled state
   className?: string; // Disabled state
+  "aria-label"?: string; // Name for a screen reader when the text alone is not enough (many identical buttons in a list)
   ref?: React.Ref<HTMLButtonElement>; // Ref for the button element
 }
 
@@ -22,6 +23,7 @@ const Button: React.FC<ButtonProps> = ({
   className = "",
   disabled = false,
   ref,
+  "aria-label": ariaLabel,
 }) => {
   // Size Classes
   const sizeClasses = {
@@ -49,6 +51,7 @@ const Button: React.FC<ButtonProps> = ({
         }`}
       onClick={onClick}
       disabled={disabled}
+      aria-label={ariaLabel}
     >
       {startIcon && <span className="flex items-center">{startIcon}</span>}
       {children}

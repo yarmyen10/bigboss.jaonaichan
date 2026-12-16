@@ -12,7 +12,7 @@ import VariationsEditor from "../../components/form/VariationsEditor";
 import Badge from "../../components/ui/badge/Badge";
 import Button from "../../components/ui/button/Button";
 import { CatIcon, DogIcon } from "../../components/ui/PetIcons";
-import type { PetType, ProductDetail, ProductImage, ProductInput, ProductOptions, ProductSaved, ProductSaveResponse, ProductType } from "../../interfaces/product.jaonaichan";
+import type { PetType, ProductDetail, ProductImage, ProductInput, ProductOptions, ProductSaved, ProductSaveResponse, ProductType, StockStatus } from "../../interfaces/product.jaonaichan";
 import { checkProductSku, createProduct, getProduct, getProductOptions, updateProduct, uploadProductImage } from "../../services/jaonaichan";
 
 // Create / edit ONE product, Simple or Variable. Spec: vault Specs/2026-12-09-product-management.md (phases 2 and 3). Designer's package: product-form.html / product-form.js on the Trello card.
@@ -32,7 +32,7 @@ const PRICE_MSG = "ราคาต้องเป็นตัวเลข ไม
 const SKU_TAKEN = "รหัสสินค้านี้ถูกใช้งานแล้ว กรุณาใช้รหัสอื่น";
 const PET_LABEL: Record<PetType, string> = { cat: "แมว", dog: "หมา", both: "หมาและแมว" };
 
-type Form = Omit<ProductInput, "image" | "gallery" | "attributes" | "variations"> & { image: ProductImage | null; gallery: ProductImage[]; attributes: AttrDraft[]; variations: VariationDraft[] };
+type Form = Omit<ProductInput, "image" | "gallery" | "attributes" | "variations" | "stockStatus"> & { stockStatus: StockStatus; image: ProductImage | null; gallery: ProductImage[]; attributes: AttrDraft[]; variations: VariationDraft[] };
 type Field = "type" | "round" | "pet" | "tags" | "code" | "name" | "regularPrice" | "salePrice" | "stockQty" | "attributes" | "variations" | "image" | "gallery";
 type Errors = Partial<Record<Field, string>>;
 type Notice = { kind: "saved" | "error"; text: string } | null;
@@ -50,18 +50,18 @@ const FIELD_ID: Record<Field, string> = {
 /** a new product starts as a Pre Order of the newest round for cats (the common case); the server wants a type, a round and a pet even for a draft */
 const blank = (o: ProductOptions): Form => ({
   type: "preorder", round: o.rounds[0]?.id ?? null, pet: "cat", tags: [], code: "", name: "", dataType: "simple", regularPrice: "", salePrice: "",
-  stockManaged: true, stockQty: "", attributes: [], variations: [], description: "", image: null, gallery: [], status: "draft", active: false,
+  stockManaged: true, stockQty: "", stockStatus: "instock", attributes: [], variations: [], description: "", image: null, gallery: [], status: "draft", active: false,
 });
 
 const fromDetail = (d: ProductDetail): Form => ({
   type: d.type, round: d.round, pet: d.pet, tags: d.tags, code: d.code, name: d.name, dataType: d.dataType === "variable" ? "variable" : "simple", regularPrice: d.regularPrice, salePrice: d.salePrice,
-  stockManaged: d.stockManaged, stockQty: d.stockQty, ...fromSaved(d.attributes ?? [], d.variations ?? []), description: d.description, image: d.image, gallery: d.gallery, status: d.status, active: d.active,
+  stockManaged: d.stockManaged, stockQty: d.stockQty, stockStatus: d.stockStatus ?? "instock", ...fromSaved(d.attributes ?? [], d.variations ?? []), description: d.description, image: d.image, gallery: d.gallery, status: d.status, active: d.active,
 });
 
 /** "duplicate": the source, minus what must be the copy's own — no SKU, no stock count, new variations, always a draft */
 const copyOf = (d: ProductDetail): Form => {
   const f = fromDetail(d);
-  return { ...f, name: `${f.name} (สำเนา)`, code: "", stockQty: "", variations: f.variations.map(v => ({ ...v, id: null, qty: "" })), status: "draft", active: false };
+  return { ...f, name: `${f.name} (สำเนา)`, code: "", stockQty: "", stockStatus: "instock", variations: f.variations.map(v => ({ ...v, id: null, qty: "" })), status: "draft", active: false };
 };
 
 const toInput = (f: Form): ProductInput => {
@@ -72,6 +72,7 @@ const toInput = (f: Form): ProductInput => {
     regularPrice: variable ? "" : f.regularPrice,
     salePrice: variable ? "" : f.salePrice,
     stockQty: !variable && f.stockManaged ? f.stockQty : "",
+    stockStatus: variable || f.stockManaged || f.stockStatus === "onbackorder" ? undefined : f.stockStatus,   // only the admin's choice for a product that does not count stock; on backorder (set in wp-admin) is not sent, so the server keeps it
     ...(variable ? toSaved(f.attributes, f.variations, f.stockManaged) : { attributes: [], variations: [] }),
     image: f.image?.id ?? null,
     gallery: f.gallery.map(g => g.id),
@@ -566,8 +567,18 @@ function FormView({ id, options: loaded, detail }: ViewProps) {
                     <Input id={FIELD_ID.stockQty} value={form.stockQty} placeholder="0" error={!!errors.stockQty} onChange={e => set({ stockQty: e.target.value }, ["stockQty"])} />
                   </div>
                 )}
+                {!form.stockManaged && !variable && (
+                  <div className="mt-3">
+                    <Caption id="product-stock-status-caption">สถานะสต๊อก</Caption>
+                    <div id="product-stock-status" role="group" aria-labelledby="product-stock-status-caption" className="grid grid-cols-2 gap-3 sm:max-w-md">
+                      <Choice center on={form.stockStatus === "instock"} onClick={() => set({ stockStatus: "instock" })}><span className="text-sm font-bold">มีสินค้า</span></Choice>
+                      <Choice center on={form.stockStatus === "outofstock"} onClick={() => set({ stockStatus: "outofstock" })}><span className="text-sm font-bold">สินค้าหมด</span></Choice>
+                    </div>
+                    {form.stockStatus === "onbackorder" && <Hint>สินค้านี้ตั้งเป็น "สั่งซื้อล่วงหน้า (Backorder)" ไว้ใน wp-admin — ระบบจะคงค่านี้ไว้จนกว่าจะเลือก มีสินค้า หรือ สินค้าหมด</Hint>}
+                  </div>
+                )}
                 <Err>{errors.stockQty}</Err>
-                <Hint>{!form.stockManaged ? "สินค้านี้จะเปิดขายแบบ Pre Order — รับคำสั่งซื้อได้โดยไม่ตัดสต๊อก" : variable ? "กรอกจำนวนคงเหลือในแต่ละ Variation — ระบบตัดสต๊อกอัตโนมัติเมื่อมีคำสั่งซื้อ" : "ระบบจะตัดจำนวนสต๊อกอัตโนมัติเมื่อมีคำสั่งซื้อ"}</Hint>
+                <Hint>{!form.stockManaged ? (!variable && form.stockStatus === "outofstock" ? "หน้าร้านจะขึ้นว่า สินค้าหมด และลูกค้าใส่ตะกร้าไม่ได้" : "สินค้านี้จะเปิดขายแบบ Pre Order — รับคำสั่งซื้อได้โดยไม่ตัดสต๊อก") : variable ? "กรอกจำนวนคงเหลือในแต่ละ Variation — ระบบตัดสต๊อกอัตโนมัติเมื่อมีคำสั่งซื้อ" : "ระบบจะตัดจำนวนสต๊อกอัตโนมัติเมื่อมีคำสั่งซื้อ"}</Hint>
               </Group>
 
               {variable && (
