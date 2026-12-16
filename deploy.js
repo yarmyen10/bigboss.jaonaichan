@@ -10,6 +10,26 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DRY_RUN  = process.argv.includes('--dry-run');
 const DIST_DIR = path.join(__dirname, 'dist');
 
+// --- guard: production = origin/main ---
+// Another branch or uncommitted work would overwrite what is live. Deploy from a clean checkout:
+//   git fetch origin && git worktree add --detach <dir> origin/main
+if (!DRY_RUN) {
+  const git = (args) => execSync(`git ${args}`, { cwd: __dirname, encoding: 'utf8' }).trim();
+  let why = '';
+  try {
+    git('fetch -q origin main');
+    if (git('rev-parse HEAD') !== git('rev-parse origin/main')) why = 'HEAD is not origin/main';
+    else if (git('status --porcelain')) why = 'the working tree has uncommitted or untracked files';
+  } catch (err) {
+    why = 'git check failed: ' + err.message;
+  }
+  if (why) {
+    console.error(`Deploy refused: ${why}.`);
+    console.error('Deploy only from a clean checkout of origin/main: git fetch origin && git worktree add --detach <dir> origin/main');
+    process.exit(1);
+  }
+}
+
 const {
   FTP_HOST,
   FTP_USER,
