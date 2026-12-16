@@ -10,7 +10,10 @@ npm run build        # Production build (runs type-check first, errors non-fatal
 npm run lint         # ESLint
 npm run type-check   # tsc --noEmit
 npm run preview      # Preview production build
+npm run deploy       # Build + FTP upload of dist/ (requires .env); refuses unless the checkout is a clean origin/main
 ```
+
+Production = `origin/main`. Changes go in through a PR; deploy from a clean checkout: `git fetch origin && git worktree add --detach <dir> origin/main` (copy `.env` in, delete it after).
 
 No test suite configured.
 
