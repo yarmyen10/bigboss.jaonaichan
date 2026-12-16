@@ -87,7 +87,8 @@ function validate(f: Form, publish: boolean, skuTaken: boolean, o: ProductOption
   if (f.type === "preorder" && !f.round) e.round = "เลือกรอบพรีออเดอร์";
   if (f.type === "ready" && !o.ready) e.type = "ยังไม่มีหมวด Ready to ship ใน WooCommerce (สร้างใน wp-admin ก่อน)";
   if (publish) {
-    if (!f.tags.length) e.tags = "กรุณาเพิ่มอย่างน้อย 1 แท็กสินค้า";
+    // Ready to Ship always carries the system tag (the server sets it by type, nobody can type it), so only a Pre Order needs a free one (reviewer 16/12)
+    if (!f.tags.length && f.type !== "ready") e.tags = "กรุณาเพิ่มอย่างน้อย 1 แท็กสินค้า";
     if (!f.code.trim()) e.code = "กรุณากรอกรหัสสินค้า";
     else if (skuTaken) e.code = SKU_TAKEN;
   }
@@ -346,9 +347,10 @@ function FormView({ id, options, detail }: ViewProps) {
   const price = form.regularPrice.trim();
   const prices = shownRows(form.attributes, form.variations).filter(r => r.enabled && PRICE_RE.test(r.price.trim())).map(r => Number(r.price));
   const low = Math.min(...prices), high = Math.max(...prices);
+  const tagCount = form.tags.length + (form.type === "ready" ? 1 : 0);   // + the system tag
   const summary: [string, string][] = [
     ["สัตว์เลี้ยง", PET_LABEL[form.pet]],
-    ["แท็กสินค้า", form.tags.length ? String(form.tags.length) : "—"],
+    ["แท็กสินค้า", tagCount ? String(tagCount) : "—"],
     ["รูปแบบสินค้า", variable ? "Variable Product" : "Simple Product"],
     variable ? ["ช่วงราคา", !prices.length ? "—" : low === high ? `฿${low}` : `฿${low}–${high}`] : ["ราคา", price ? `฿${price}` : "—"],
     ["รูปภาพ", String((form.image ? 1 : 0) + form.gallery.length)],
@@ -440,8 +442,13 @@ function FormView({ id, options, detail }: ViewProps) {
 
               <Group>
                 <Label htmlFor={FIELD_ID.tags}>แท็กสินค้า (Product Tags)<Req /></Label>
-                {form.tags.length > 0 && (
+                {(form.tags.length > 0 || form.type === "ready") && (
                   <ul className="mb-3 flex flex-wrap gap-2">
+                    {form.type === "ready" && (
+                      <li className="inline-flex h-10 max-w-full items-center gap-2 rounded-full border border-gray-200 bg-gray-100 px-3 text-sm font-semibold text-gray-800 dark:border-gray-800 dark:bg-white/[0.06] dark:text-white/90">
+                        Ready to ship<span className="text-xs font-normal text-gray-500 dark:text-gray-400">ตั้งตามประเภทสินค้า</span>
+                      </li>
+                    )}
                     {form.tags.map(t => (
                       <li key={t} className="inline-flex h-10 max-w-full items-center rounded-full border border-gray-200 bg-gray-50 pl-3 text-sm font-semibold text-gray-800 dark:border-gray-800 dark:bg-white/[0.03] dark:text-white/90">
                         <span title={t} className="min-w-0 truncate">{t}</span>
