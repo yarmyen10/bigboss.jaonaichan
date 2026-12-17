@@ -33,7 +33,7 @@ const navItems: NavItem[] = [
     icon: <CatShopping />,
     name: "Jaonaichan - Sales",
     subItems: [
-      { name: "Order", path: "/order-jaonaichan", pro: false },
+      { name: "Order Management", path: "/order-jaonaichan", pro: false },
       { name: "Bill 2 Unit Prices", path: "/bill2-unit-prices", pro: false },
       // { name: "POS / หน้าขาย", path: "/jaonaichan/pos", pro: false },
       // { name: "โปรโมชัน / ส่วนลด", path: "/jaonaichan/promotions", pro: false },

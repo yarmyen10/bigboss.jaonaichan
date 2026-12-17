@@ -13,6 +13,10 @@ interface SmartSearchInputProps {
   statusOptions: { value: string; label: string }[];
   rtsFilter: boolean;
   setRtsFilter: (v: boolean) => void;
+  /** the box's own width / flex classes; default = full width, 350px from xl */
+  className?: string;
+  /** hint shown while the box is empty in general mode */
+  placeholder?: string;
 }
 
 export default function SmartSearchInput({
@@ -25,6 +29,8 @@ export default function SmartSearchInput({
   statusOptions,
   rtsFilter,
   setRtsFilter,
+  className = "w-full xl:w-[350px]",
+  placeholder = "Search orders...",
 }: SmartSearchInputProps) {
   const [open, setOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -89,7 +95,7 @@ export default function SmartSearchInput({
   const hasActiveFilter = selectedStatuses.length > 0 || rtsFilter;
 
   return (
-    <div ref={containerRef} className="relative w-full xl:w-[350px]">
+    <div ref={containerRef} className={`relative ${className}`}>
       <div className="flex h-11 items-center rounded-lg border border-gray-300 bg-transparent shadow-theme-xs dark:border-gray-700 dark:bg-gray-900 focus-within:ring-3 focus-within:ring-brand-500/10 focus-within:border-brand-300 dark:focus-within:border-brand-800 transition-shadow px-3 gap-2">
         <span className="text-gray-500 dark:text-gray-400 shrink-0 flex items-center justify-center">
           <SearchOneIcon />
@@ -126,7 +132,7 @@ export default function SmartSearchInput({
         <input
           type="text"
           placeholder={
-            searchType === "status" ? "" : searchType === "general" ? "Search orders..." : "Enter value..."
+            searchType === "status" ? "" : searchType === "general" ? placeholder : "Enter value..."
           }
           value={searchValue}
           onChange={(e) => {
