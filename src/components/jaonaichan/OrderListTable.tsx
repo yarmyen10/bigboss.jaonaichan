@@ -39,12 +39,13 @@ const COLUMNS: { key: OrderSortKey; label: string; end?: boolean }[] = [
   { key: "progress", label: "Progress" },
 ];
 
-function TypeChip({ o }: { o: OrderListRow }) {
-  return o.is_rts ? (
+/** ⚡ RTS or Pre-order #<round> — the list row and the order drawer */
+export function TypeChip({ rts, round }: { rts?: boolean; round: string | null }) {
+  return rts ? (
     <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-theme-xs font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400">⚡ RTS</span>
   ) : (
     <span className="inline-flex items-center rounded-full border border-gray-300 bg-white px-2 py-0.5 text-theme-xs font-medium text-gray-700 dark:border-gray-700 dark:bg-transparent dark:text-gray-300">
-      {o.list.round ? `Pre-order #${o.list.round}` : "Pre-order"}
+      {round ? `Pre-order #${round}` : "Pre-order"}
     </span>
   );
 }
@@ -138,7 +139,7 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
                 <TableCell className={`${TD} font-semibold text-gray-800 dark:text-white/90`}>
                   <button type="button" onClick={e => { e.stopPropagation(); onView(o); }} className="font-semibold hover:text-brand-500">{no}</button>
                 </TableCell>
-                <TableCell className={TD}><TypeChip o={o} /></TableCell>
+                <TableCell className={TD}><TypeChip rts={o.is_rts} round={o.list.round} /></TableCell>
                 <TableCell className={`${TD} text-gray-700 dark:text-gray-300`}>{fmtDate(o.date)}</TableCell>
                 <TableCell className={`${TD} font-semibold text-gray-800 dark:text-white/90`}>
                   <span title={o.customer.name || undefined}>{o.customer.username || "—"}</span>

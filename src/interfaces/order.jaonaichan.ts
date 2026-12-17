@@ -74,6 +74,7 @@ export interface BillSummary {
 export interface ProductImage {
     thumbnail: string | null
     medium: string | null
+    large?: string | null   // GET /orders/{id} items: the drawer's lightbox
     full: string | null
 }
 
@@ -219,7 +220,36 @@ export interface OrderExportResponse {
 // GET /orders/{id}
 // =============================================================================
 
-export type OrderDetailResponse = Required<Order> // items เสมอ
+/** state of one bill as the server reads it (Orders_List_API::bill_state) */
+export type OrderBillState = 'paid' | 'verify' | 'pending' | 'draft' | 'none' | 'cancelled'
+
+/** The order drawer's summary line (business-rules §4): one coloured box */
+export type OrderSummaryBoxKind = 'due' | 'verify' | 'paid' | 'draft' | 'wait-bill2' | 'cancelled'
+
+export interface OrderHistoryEntry {
+    id: number                    // order note id; 0 = the order's creation
+    date: string | null           // "Y-m-d H:i:s", site time
+    by: string                    // "ระบบ" for system notes, else who added the note
+    text: string
+    customer_note: boolean
+}
+
+/** What GET /orders/{id} adds for the drawer. Money = the bills in effect (same helper as the list). */
+export interface OrderDetailMeta {
+    group: string
+    progress: number
+    round: string | null
+    cancelled_at: string | null
+    customer_sees: string         // the status name on the customer's own order page
+    bills: { n: 1 | 2; state: OrderBillState; amount: number; paid_at: string | null }[]
+    total_amount: number
+    paid_amount: number
+    outstanding: number
+    box: { kind: OrderSummaryBoxKind; amount: number | null }
+    history: OrderHistoryEntry[]  // newest first
+}
+
+export type OrderDetailResponse = Required<Order> & { detail?: OrderDetailMeta } // items เสมอ · detail only from GET /orders/{id}
 
 // =============================================================================
 // GET /orders/{id}/products
