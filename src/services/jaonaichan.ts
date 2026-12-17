@@ -1,5 +1,5 @@
 import { apiFetch, apiRequest } from "../api/client";
-import { OrderDetailResponse, OrderItemEdit, OrderListResponse, OrderProductsBulkResponse, PatchBillResponse } from "../interfaces/order.jaonaichan";
+import { OrderDateType, OrderDetailResponse, OrderExportResponse, OrderItemEdit, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
 import type { DashboardStats } from '../interfaces/dashboard.jaonaichan';
 import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../interfaces/profile.jaonaichan";
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
@@ -45,6 +45,53 @@ export async function getOrders(params: GetOrdersParams = {}): Promise<OrderList
         if (createDateY) qs.set("create_date_y", String(createDateY));
     }
     return apiRequest(`/jaonaichan/v1/orders?${qs}`);
+}
+
+/** GET /orders/list — everything Order Management filters on; from / to are YYYY-MM-DD, both ends inclusive. */
+export interface GetOrderListParams {
+    tab?: OrderTab;
+    q?: string;
+    dateType?: OrderDateType;
+    from?: string;
+    to?: string;
+    sort?: OrderSortKey;
+    dir?: OrderSortDir;
+    page?: number;
+    perPage?: number;
+    unitPricesId?: string;
+    lotId?: number;
+    /** display group keys or raw statuses */
+    statuses?: string[];
+    rts?: boolean;
+}
+
+function orderListQuery(p: GetOrderListParams): string {
+    const qs = new URLSearchParams();
+    if (p.tab && p.tab !== "all") qs.set("tab", p.tab);
+    if (p.q) qs.set("q", p.q);
+    if (p.from || p.to) {
+        qs.set("date_type", p.dateType ?? "created");
+        if (p.from) qs.set("from", p.from);
+        if (p.to) qs.set("to", p.to);
+    }
+    if (p.sort) qs.set("sort", p.sort);
+    if (p.dir) qs.set("dir", p.dir);
+    if (p.page) qs.set("page", String(p.page));
+    if (p.perPage) qs.set("per_page", String(p.perPage));
+    if (p.unitPricesId) qs.set("unit_prices_id", p.unitPricesId);
+    if (p.lotId) qs.set("lot_id", String(p.lotId));
+    if (p.statuses?.length) qs.set("status", p.statuses.join(","));
+    if (p.rts) qs.set("rts", "1");
+    return qs.toString();
+}
+
+export async function getOrderList(params: GetOrderListParams = {}): Promise<OrderManagementResponse> {
+    return apiRequest(`/jaonaichan/v1/orders/list?${orderListQuery(params)}`);
+}
+
+/** Same filters and sort, every page, as one CSV (UTF-8 BOM) — page / perPage are ignored by the server. */
+export async function getOrderExport(params: GetOrderListParams = {}): Promise<OrderExportResponse> {
+    return apiRequest(`/jaonaichan/v1/orders/export?${orderListQuery(params)}`);
 }
 
 export async function getOrder(id: number): Promise<OrderDetailResponse> {

@@ -175,6 +175,47 @@ export interface OrderListResponse {
 }
 
 // =============================================================================
+// GET /orders/list  (Order Management: filtering, sorting, paging and tab counts done by the server)
+// =============================================================================
+
+export type OrderTab = 'all' | 'unpaid' | 'paid'
+export type OrderDateType = 'created' | 'paid' | 'cancelled'
+export type OrderSortKey = 'id' | 'type' | 'date' | 'customer' | 'status' | 'total' | 'progress'
+export type OrderSortDir = 'asc' | 'desc'
+
+/** What the list adds to a format_order() row. Money is the sum of the bills in effect (a never-started bill 2 is not in it). */
+export interface OrderListMeta {
+    group: string                 // display group key (orderStatus.jaonaichan.ts STATUS_DISPLAY_GROUPS) or the raw status
+    tab: 'unpaid' | 'paid' | null // null = only in All (Cancelled …)
+    progress: number              // 0-100, business-rules §1
+    round: string | null          // pre-order round ("26"), null for RTS
+    total_amount: number
+    paid_amount: number
+    outstanding: number
+    bills_paid: number
+    bills_total: number           // 1 for RTS, 2 for pre-order
+    bill2_status: string          // raw _bill2_status ('' = bill 2 not started)
+    paid_at: string | null        // latest bill paid date
+    cancelled_at: string | null
+}
+
+export interface OrderListRow extends Order {
+    list: OrderListMeta
+}
+
+export interface OrderManagementResponse {
+    data: OrderListRow[]
+    pagination: Pagination
+    counts: Record<OrderTab, number>
+}
+
+export interface OrderExportResponse {
+    filename: string
+    count: number
+    csv: string // starts with a UTF-8 BOM
+}
+
+// =============================================================================
 // GET /orders/{id}
 // =============================================================================
 
