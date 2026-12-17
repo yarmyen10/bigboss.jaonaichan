@@ -1,164 +1,117 @@
-import { useState, useMemo, useEffect, useRef } from "react";
-import { Order as OrderIF } from "../../interfaces/order.jaonaichan";
-import { getOrders } from "../../services/jaonaichan";
-import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { OrderDateType, OrderListRow, OrderSortDir, OrderSortKey, OrderTab, Pagination } from "../../interfaces/order.jaonaichan";
+import { getOrderExport, getOrderList, GetOrderListParams } from "../../services/jaonaichan";
 
-export const TAB_STATUS: Record<string, string | undefined> = {
-  all: undefined,
-  unpaid: "waiting-transfer,pending-payment-1,wait-verify-1,pending-payment-2,wait-verify-2",
-  paid: "paid-1,paid-2,completed",
-};
+export const PER_PAGE_OPTIONS = [10, 25, 50];
 
-export interface DateFilter {
-  month: string;
-  year: string;
-  dateFrom: string; // dd/mm/yyyy
-  dateTo: string;   // dd/mm/yyyy
+/** dd/mm/yyyy (what the date fields show) → yyyy-mm-dd (what the API takes); "" when it is not a real date. */
+export function dmyToIso(s: string): string {
+  const m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (!m) return "";
+  const [d, mo, y] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const real = new Date(y, mo - 1, d);
+  if (real.getFullYear() !== y || real.getMonth() !== mo - 1 || real.getDate() !== d) return "";
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 }
 
+// Every filter, sort and page lives on the server (GET /orders/list): this hook only holds the controls and re-asks when one changes.
 export function useOrderList() {
-  const [isLoading, setIsLoading] = useState(false);
-  const hasInitialized = useRef(false);
-  const [orders, setOrders] = useState<OrderIF[]>([]);
+  const [tab, setTab] = useState<OrderTab>("all");
+  const [dateType, setDateType] = useState<OrderDateType>("created");
+  const [dateFrom, setDateFrom] = useState(""); // dd/mm/yyyy
+  const [dateTo, setDateTo] = useState("");
+  const [sort, setSort] = useState<{ key: OrderSortKey; dir: OrderSortDir }>({ key: "id", dir: "desc" });
+  const [perPage, setPerPage] = useState(PER_PAGE_OPTIONS[0]);
 
-  const [dateFilter, setDateFilter] = useState<DateFilter>(() => ({
-    month: "",
-    year: String(new Date().getFullYear()),
-    dateFrom: "",
-    dateTo: "",
-  }));
-
-  const [statusTab, setStatusTab] = useState<string>("all");
-
+  // search box: "general" = Order no. / Member no. / name / phone; the other modes are the old page's batch / lot / status / RTS filters
   const [searchType, setSearchType] = useState<"general" | "batch" | "lot" | "status">("general");
-  const [searchValue, setSearchValue] = useState<string>("");
-  const [debouncedSearchValue, setDebouncedSearchValue] = useState<string>("");
+  const [searchValue, setSearchValue] = useState("");
+  const [debouncedSearchValue, setDebouncedSearchValue] = useState("");
   const [selectedStatuses, setSelectedStatuses] = useState<string[]>([]);
   const [rtsFilter, setRtsFilter] = useState(false);
 
   useEffect(() => {
-    const handler = setTimeout(() => {
-      setDebouncedSearchValue(searchValue);
-    }, 500);
-    return () => clearTimeout(handler);
+    const t = setTimeout(() => setDebouncedSearchValue(searchValue.trim()), 400);
+    return () => clearTimeout(t);
   }, [searchValue]);
 
-  const displayOrders = useMemo(() => {
-    let result = orders;
-    if (searchType === "general" && debouncedSearchValue) {
-      const q = debouncedSearchValue.toLowerCase();
-      result = result.filter(row =>
-        String(row.id).toLowerCase().includes(q) ||
-        row.customer.name.toLowerCase().includes(q) ||
-        row.customer.email.toLowerCase().includes(q) ||
-        (row.number && row.number.toLowerCase().includes(q))
-      );
-    }
-    if (selectedStatuses.length > 0) {
-      result = result.filter(row => selectedStatuses.includes(row.status) || selectedStatuses.includes(getOrderStatusDisplay(row).key));
-    }
-    if (rtsFilter) {
-      result = result.filter(row => row.is_rts);
-    }
-    return result;
-  }, [orders, searchType, debouncedSearchValue, selectedStatuses, rtsFilter]);
-
-  const lastFetchedBatchId = useRef("");
-
-  const loadOrders = async (
-    filter: DateFilter,
-    tab: string = statusTab,
-    bId: string = searchType === "batch" ? debouncedSearchValue : "",
-    lId: string = searchType === "lot" ? debouncedSearchValue : ""
-  ) => {
-    lastFetchedBatchId.current = bId;
-    const PER_PAGE = 50;
-    const baseParams = {
-      perPage: PER_PAGE,
-      ...(filter.dateFrom || filter.dateTo
-        ? {
-          ...(filter.dateFrom ? { createDateAfter: filter.dateFrom } : {}),
-          ...(filter.dateTo ? { createDateBefore: filter.dateTo } : {}),
-        }
-        : {
-          ...(filter.month ? { createDateM: Number(filter.month) } : {}),
-          ...(filter.year ? { createDateY: Number(filter.year) } : {}),
-        }),
-      ...(TAB_STATUS[tab] ? { status: TAB_STATUS[tab] } : {}),
-      ...(bId ? { unitPricesId: bId } : {}),
-      ...(lId ? { lotId: Number(lId) } : {}),
-    };
-
-    try {
-      setIsLoading(true);
-      const first = await getOrders({ ...baseParams, page: 1 });
-      const allOrders = Array.isArray(first?.data) ? [...first.data] : [];
-      const totalPages = first?.pagination?.total_pages ?? 1;
-
-      if (totalPages > 1) {
-        const rest = await Promise.all(
-          Array.from({ length: totalPages - 1 }, (_, i) =>
-            getOrders({ ...baseParams, page: i + 2 })
-          )
-        );
-        for (const r of rest) {
-          if (Array.isArray(r?.data)) allOrders.push(...r.data);
-        }
-      }
-
-      setOrders(allOrders);
-    } catch (error) {
-      if (import.meta.env.DEV) console.error(error);
-    } finally {
-      setTimeout(() => setIsLoading(false), 100);
-    }
+  const base: GetOrderListParams = {
+    tab,
+    q: searchType === "general" ? debouncedSearchValue : "",
+    dateType,
+    from: dmyToIso(dateFrom),
+    to: dmyToIso(dateTo),
+    sort: sort.key,
+    dir: sort.dir,
+    perPage,
+    unitPricesId: searchType === "batch" ? debouncedSearchValue : "",
+    lotId: searchType === "lot" ? Number(debouncedSearchValue) || 0 : 0,
+    statuses: selectedStatuses,
+    rts: rtsFilter,
   };
 
-  const handleFilterChange = (newFilter: DateFilter) => {
-    setDateFilter(newFilter);
-    loadOrders(newFilter);
-  };
+  // the page is only valid for the filters it was chosen under: any other change shows page 1 without a second request
+  const filterKey = JSON.stringify(base);
+  const [pageState, setPageState] = useState({ key: "", page: 1 });
+  const page = pageState.key === filterKey ? pageState.page : 1;
+  const setPage = (p: number) => setPageState({ key: filterKey, page: p });
 
-  const handleTabChange = (tab: string) => {
-    setStatusTab(tab);
-    loadOrders(dateFilter, tab);
-  };
+  const [orders, setOrders] = useState<OrderListRow[]>([]);
+  const [counts, setCounts] = useState<Record<OrderTab, number>>({ all: 0, unpaid: 0, paid: 0 });
+  const [pagination, setPagination] = useState<Pagination>({ page: 1, per_page: perPage, total: 0, total_pages: 0 });
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
+  const latest = useRef(0);
 
   useEffect(() => {
-    if (hasInitialized.current) return;
-    hasInitialized.current = true;
-    loadOrders(dateFilter);
-  }, []);
+    const mine = ++latest.current;
+    setIsLoading(true);
+    setLoadError(false);
+    getOrderList({ ...JSON.parse(filterKey), page })
+      .then(res => {
+        if (mine !== latest.current) return; // a newer request is on its way
+        if (!Array.isArray(res?.data) || !res.counts || !res.pagination) throw new Error("bad order list response"); // apiRequest does not throw on a 4xx/5xx body
+        setOrders(res.data);
+        setCounts(res.counts);
+        setPagination(res.pagination);
+      })
+      .catch(e => {
+        if (mine !== latest.current) return;
+        if (import.meta.env.DEV) console.error(e);
+        setLoadError(true);
+      })
+      .finally(() => { if (mine === latest.current) setIsLoading(false); });
+  }, [filterKey, page, reloadTick]);
 
-  useEffect(() => {
-    if (!hasInitialized.current) return;
+  const reload = useCallback(() => setReloadTick(n => n + 1), []);
 
-    const targetBatchId = searchType === "batch" ? debouncedSearchValue : "";
-    const targetLotId   = searchType === "lot"   ? debouncedSearchValue : "";
-    if (targetBatchId !== lastFetchedBatchId.current) {
-      loadOrders(dateFilter, statusTab, targetBatchId, targetLotId);
-    } else if (searchType === "lot") {
-      loadOrders(dateFilter, statusTab, "", targetLotId);
-    }
-  }, [debouncedSearchValue, searchType]);
+  /** Sorting the same column again flips the direction; a new column starts descending (Customer: ascending). */
+  const toggleSort = (key: OrderSortKey) =>
+    setSort(s => s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "customer" ? "asc" : "desc" });
+
+  const clearDates = () => { setDateFrom(""); setDateTo(""); };
+
+  /** Every page of the current tab + filters + sort as one CSV (server side); returns how many orders it holds. */
+  const exportCsv = async (): Promise<number> => {
+    const res = await getOrderExport(JSON.parse(filterKey)); // filterKey has no page: the server exports every page anyway
+    const url = URL.createObjectURL(new Blob([res.csv], { type: "text/csv;charset=utf-8" })); // the string already starts with the BOM
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = res.filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    return res.count;
+  };
 
   return {
-    orders,
-    displayOrders,
-    isLoading,
-    dateFilter,
-    handleFilterChange,
-    statusTab,
-    handleTabChange,
-    searchType,
-    setSearchType,
-    searchValue,
-    setSearchValue,
-    debouncedSearchValue,
-    selectedStatuses,
-    setSelectedStatuses,
-    rtsFilter,
-    setRtsFilter,
-    loadOrders
+    orders, counts, pagination, isLoading, loadError, reload,
+    tab, setTab,
+    dateType, setDateType, dateFrom, setDateFrom, dateTo, setDateTo, clearDates,
+    sort, toggleSort,
+    page, setPage, perPage, setPerPage,
+    searchType, setSearchType, searchValue, setSearchValue,
+    selectedStatuses, setSelectedStatuses, rtsFilter, setRtsFilter,
+    exportCsv,
   };
 }

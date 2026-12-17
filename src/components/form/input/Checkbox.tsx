@@ -8,6 +8,8 @@ interface CheckboxProps {
   onChange: (checked: boolean) => void;
   disabled?: boolean;
   onClick?: (e: React.MouseEvent<HTMLDivElement, MouseEvent>) => void;
+  /** a name for a checkbox that has no visible label (a table row) */
+  "aria-label"?: string;
 }
 
 const Checkbox: React.FC<CheckboxProps> = ({
@@ -18,6 +20,7 @@ const Checkbox: React.FC<CheckboxProps> = ({
   className = "",
   disabled = false,
   onClick,
+  "aria-label": ariaLabel,
 }) => {
   return (
     <label
@@ -32,6 +35,7 @@ const Checkbox: React.FC<CheckboxProps> = ({
           className={`w-5 h-5 appearance-none cursor-pointer dark:border-gray-700 border border-gray-300 checked:border-transparent rounded-md checked:bg-brand-500 disabled:opacity-60 
           ${className}`}
           checked={checked}
+          aria-label={ariaLabel}
           onChange={(e) => onChange(e.target.checked)}
           disabled={disabled}
           onClick={onClick}

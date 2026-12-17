@@ -27,8 +27,8 @@ export const STATUS_PROGRESS_COLOR: Record<BadgeColor, string> = {
 export const STATUS_PROGRESS: Record<string, number> = {
   "waiting-transfer": 5,
   "pending-payment-1": 15, "wait-verify-1": 25, "paid-1": 40,
-  "pending-payment-2": 50, "wait-verify-2": 65, "paid-2": 80,
-  "packed": 85, "wait-tracking": 88, "tracked": 91, "wait-shipping": 94, "shipped": 97, "completed": 100,
+  "pending-payment-2": 50, "wait-verify-2": 55, "paid-2": 60,
+  "packed": 70, "wait-tracking": 75, "tracked": 91, "wait-shipping": 93, "shipped": 97, "completed": 100,
 };
 
 export const ORDER_STATUS_DETAILS: Record<string, OrderStatusDetail> = {

@@ -1,29 +1,24 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
-import flatpickr from "flatpickr";
-import CardFrame from "../../components/common/CardFrame";
-import PageBreadcrumb from "../../components/common/PageBreadCrumb";
+import PageHeader from "../../components/common/PageHeader";
 import PageMeta from "../../components/common/PageMeta";
 import DataTableOne, { ColumnDef } from "../../components/tables/DataTable/DataTableOne";
-import { Order as OrderIF, OrderItemProduct } from "../../interfaces/order.jaonaichan"
-import Badge, { BadgeColor } from "../../components/ui/badge/Badge";
-import { Dropdown } from "../../components/ui/dropdown/Dropdown";
-import { DropdownItem } from "../../components/ui/dropdown/DropdownItem";
+import { Order as OrderIF, OrderItemProduct, OrderTab } from "../../interfaces/order.jaonaichan"
+import Badge from "../../components/ui/badge/Badge";
 import { getOrder } from "../../services/jaonaichan";
 import { STATUS_MANAGE_ACTIONS } from "../../config/manageOrders.jaonaichan";
-import { STATUS_DISPLAY_GROUPS, STATUS_FILTER_OPTIONS, STATUS_PROGRESS, updateStatusGroups } from "../../config/orderStatus.jaonaichan";
-import ListCard from "../../components/jaonaichan/ListCard";
-import OrderStatusBadge from "../../components/jaonaichan/OrderStatusBadge";
+import { STATUS_DISPLAY_GROUPS, STATUS_FILTER_OPTIONS, updateStatusGroups } from "../../config/orderStatus.jaonaichan";
+import OrderListTable from "../../components/jaonaichan/OrderListTable";
+import DateField from "../../components/jaonaichan/DateField";
 import SmartSearchInput from "../../components/jaonaichan/SmartSearchInput";
-import { TabOption } from "../../components/ui/tabs";
-import { CalenderIcon, CheckCircleIcon, MoreDotIcon, BoxIcon, BoxCubeIcon, PencilIcon, TrashBinIcon } from "../../icons";
+import { BoxIcon, DownloadIcon, PencilIcon, TrashBinIcon } from "../../icons";
 import Button from "../../components/ui/button/Button";
 import Select from "../../components/form/Select";
 import Label from "../../components/form/Label";
 
 import { Modal } from "../../components/ui/modal";
 import { AlertModal } from "../../components/ui/modal/AlertModal";
+import Toast from "../../components/ui/toast/Toast";
 import { useModal } from "../../hooks/useModal";
 
 import Checkbox from "../../components/form/input/Checkbox";
@@ -33,448 +28,24 @@ import ComponentTabCard from "../../components/common/ComponentTabCard";
 import ProductDetailsCard from "../../components/jaonaichan/ProductDetailsCard";
 import OrderDetails from "../../components/jaonaichan/OrderDetails";
 import BottomSheet from "../../components/ui/bottom-sheet/BottomSheet";
-import { DateFilter, useOrderList } from "../../hooks/jaonaichan/useOrderList";
+import { PER_PAGE_OPTIONS, useOrderList } from "../../hooks/jaonaichan/useOrderList";
 import { useManageProducts } from "../../hooks/jaonaichan/useManageProducts";
 import { useOrderModals } from "../../hooks/jaonaichan/useOrderModals";
 import BillPreviewTable from "../../components/jaonaichan/BillPreviewTable";
 
-
-
-type PaymentMethod = "promptpay_qr" | "bank_transfer" | "cod";
-
-const PACK_READY = new Set(['paid-2', 'paid-1']);
-const PACKED_STATUSES = new Set(['packed', 'wait-tracking', 'tracked', 'wait-shipping', 'shipped']);
-
-const STATUS_ORDER = [
-  "waiting-transfer",
-  "pending-payment-1", "wait-verify-1", "paid-1",
-  "pending-payment-2", "wait-verify-2", "paid-2",
-  "packed", "wait-tracking", "tracked", "wait-shipping", "shipped", "completed",
-  "processing", "on-hold", "pending", "checkout-draft",
-  "cancelled", "refunded", "failed",
+const TABS: { value: OrderTab; label: string }[] = [
+  { value: "all", label: "All Orders" },
+  { value: "unpaid", label: "Unpaid" },
+  { value: "paid", label: "Paid" },
 ];
 
-// interface WCOrder {
-//   id: number;
-//   number: string;
-//   status: OrderStatus;
-//   date_created: string;
-//   billing: { first_name: string; last_name: string; email: string };
-//   total: string;
-//   payment_method_title: string;
-// }
-
-interface Details {
-  color: BadgeColor;
-  text: string;
-  icon?: React.ReactNode;
-  [key: string]: unknown;
-}
-
-
-const PAYMENT_METHOD_DETAILS: Record<PaymentMethod, Details> = {
-  "promptpay_qr": {
-    color: "primary",
-    text: "PromptPay QR",
-    icon: <img src="/images/order/prompt-pay-logo.jpg" className="object-cover" />
-  },
-  "bank_transfer": { color: "info", text: "Bank Transfer" },
-  "cod": { color: "light", text: "Cash on Delivery" },
-};
-
-// ── Tab → status mapping ──────────────────────────────────────────────────────
-
-
-
-
-function parseDMY(s: string): Date | undefined {
-  const [d, m, y] = s.split("/").map(Number);
-  return d && m && y ? new Date(y, m - 1, d) : undefined;
-}
-
-function fmtDMY(d: Date): string {
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-}
-
-const MONTHS = [
-  { label: "All", value: "" },
-  { label: "January", value: "1" },
-  { label: "February", value: "2" },
-  { label: "March", value: "3" },
-  { label: "April", value: "4" },
-  { label: "May", value: "5" },
-  { label: "June", value: "6" },
-  { label: "July", value: "7" },
-  { label: "August", value: "8" },
-  { label: "September", value: "9" },
-  { label: "October", value: "10" },
-  { label: "November", value: "11" },
-  { label: "December", value: "12" },
+const DATE_TYPES = [
+  { value: "created", label: "วันที่สั่งซื้อ" },
+  { value: "paid", label: "วันที่จ่าย" },
+  { value: "cancelled", label: "วันที่ยกเลิก" },
 ];
 
-function DateFilterDropdown({
-  value,
-  onChange,
-}: {
-  value: DateFilter;
-  onChange: (v: DateFilter) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const fpRef = useRef<flatpickr.Instance | null>(null);
-  const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-  const valueRef = useRef(value);
-  valueRef.current = value;
-
-  useEffect(() => {
-    const fn = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (buttonRef.current?.contains(target)) return;
-      if (panelRef.current?.contains(target)) return;
-      if (fpRef.current?.calendarContainer?.contains(target)) return;
-      if ((target as Element).closest?.(".flatpickr-calendar")) return;
-      setOpen(false);
-    };
-    document.addEventListener("mousedown", fn);
-    return () => document.removeEventListener("mousedown", fn);
-  }, []);
-
-  // re-init flatpickr each time the panel mounts so defaultDate reflects current value
-  useEffect(() => {
-    if (!inputRef.current) return;
-    const defaultDates = [
-      parseDMY(valueRef.current.dateFrom),
-      parseDMY(valueRef.current.dateTo),
-    ].filter((d): d is Date => d !== undefined);
-    const fp = flatpickr(inputRef.current, {
-      mode: "range",
-      dateFormat: "d/m/Y",
-      conjunction: " ~ ",
-      defaultDate: defaultDates.length ? defaultDates : undefined,
-      monthSelectorType: "static",
-      prevArrow:
-        '<svg class="stroke-current" width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M12.5 15L7.5 10L12.5 5" stroke="" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-      nextArrow:
-        '<svg class="stroke-current" width="16" height="16" viewBox="0 0 20 20" fill="none"><path d="M7.5 15L12.5 10L7.5 5" stroke="" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-      onChange: (_dates) => {
-        // fire only when range is complete or cleared — not on first-date selection
-        if (_dates.length !== 1) {
-          onChangeRef.current({
-            ...valueRef.current,
-            dateFrom: _dates[0] ? fmtDMY(_dates[0]) : "",
-            dateTo: _dates[1] ? fmtDMY(_dates[1]) : "",
-          });
-        }
-      },
-    });
-    fpRef.current = Array.isArray(fp) ? fp[0] : fp;
-    return () => {
-      fpRef.current?.destroy();
-      fpRef.current = null;
-    };
-  }, [open]);
-
-  const currentYear = new Date().getFullYear();
-  const years = Array.from({ length: 5 }, (_, i) => currentYear - i);
-  const isFiltered = value.dateFrom !== "" || value.dateTo !== "" || value.month !== "" || value.year !== String(currentYear);
-  const btnRect = buttonRef.current?.getBoundingClientRect();
-
-  return (
-    <>
-      <Button
-        ref={buttonRef}
-        size="sm"
-        variant={isFiltered ? "primary" : "outline"}
-        onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center gap-1.5 font-medium transition`}
-        startIcon={<CalenderIcon className="size-5 shrink-0" />}
-        endIcon={isFiltered && (<CheckCircleIcon className="size-5 shrink-0" />)}
-      >
-        <span className="hidden sm:inline">Date</span>
-      </Button>
-
-      {open && btnRect && createPortal(
-        <div
-          ref={panelRef}
-          style={{
-            position: "fixed",
-            top: btnRect.bottom + 8,
-            right: window.innerWidth - btnRect.right,
-            zIndex: 9999,
-          }}
-          className="w-64 rounded-xl border border-gray-200 bg-white p-4 shadow-lg dark:border-gray-700 dark:bg-gray-800"
-        >
-          {/* Year */}
-          <div className="mb-3">
-            <Label>Year</Label>
-            <Select
-              key={value.year}
-              options={years.map((y) => ({ value: String(y), label: String(y) }))}
-              placeholder={null}
-              defaultValue={value.year}
-              onChange={(val) => onChange({ ...value, year: val })}
-            />
-          </div>
-
-          {/* Month */}
-          <div className="mb-3">
-            <Label>Month</Label>
-            <Select
-              key={value.month}
-              options={MONTHS.map((m) => ({ value: m.value, label: m.label }))}
-              placeholder={null}
-              defaultValue={value.month}
-              onChange={(val) => onChange({ ...value, month: val, dateFrom: "", dateTo: "" })}
-            />
-          </div>
-
-          {/* Date Range */}
-          <div className="mb-1">
-            <div className="mb-1.5 flex items-center justify-between">
-              <Label>Date Range</Label>
-              {(value.dateFrom || value.dateTo) && (
-                <button
-                  type="button"
-                  onClick={() => { fpRef.current?.clear(); onChange({ ...value, dateFrom: "", dateTo: "" }); }}
-                  className="text-xs text-gray-400 transition-colors hover:text-red-500 dark:hover:text-red-400"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-            <div className="relative">
-              <CalenderIcon className="pointer-events-none absolute left-3 top-1/2 z-10 size-4 -translate-y-1/2 text-gray-400" />
-              <input
-                ref={inputRef}
-                readOnly
-                placeholder="dd/mm/yyyy ~ dd/mm/yyyy"
-                className="h-9 w-full cursor-pointer rounded-lg border border-gray-300 bg-transparent pl-9 pr-3 text-sm text-gray-800 shadow-theme-xs placeholder:text-gray-400 focus:border-brand-300 focus:outline-hidden focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:placeholder:text-white/30"
-              />
-            </div>
-          </div>
-
-          {/* Reset all */}
-          {isFiltered && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => { fpRef.current?.clear(); onChange({ month: "", year: String(currentYear), dateFrom: "", dateTo: "" }); }}
-              className="mt-3 w-full !py-2 text-xs"
-            >
-              Reset filters
-            </Button>
-          )}
-        </div>,
-        document.body
-      )}
-    </>
-  );
-}
-
-const getOrderColumns = (
-  buttonRefs: React.RefObject<Record<string, HTMLButtonElement | null>>,
-  openDropdownId: string | null,
-  setOpenDropdownId: (id: string | null) => void,
-  onViewMore: (row: OrderIF) => void,
-  navigate: (to: string) => void,
-  onUpdateStatus: (row: OrderIF) => void
-): ColumnDef<OrderIF>[] => [
-    {
-      key: "id",
-      label: "Order #",
-      sortable: true,
-      width: "80px",
-      render: (val, row) => (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onViewMore(row);
-          }}
-          className="text-theme-xs font-medium text-brand-500 hover:text-brand-600 hover:underline dark:text-brand-400 dark:hover:text-brand-300 transition-colors cursor-pointer text-left"
-        >
-          #{val as string}
-        </button>
-      ),
-    },
-    {
-      key: "date",
-      label: "Date",
-      sortable: true,
-      width: "130px",
-      render: (val) => (
-        <span className="text-sm font-light text-gray-700 dark:text-gray-400">
-          {new Date(val as string).toLocaleDateString("th-TH", { day: "2-digit", month: "short", year: "numeric" })}
-        </span>
-      ),
-    },
-    {
-      key: "customer",
-      label: "Customer",
-      noExport: true,
-      render: (_, row) => (
-        <div>
-          <p className="text-sm font-medium text-black dark:text-white">
-            {row.customer.name}
-          </p>
-          {row.customer.username && (
-            <p className="text-xs text-body text-gray-400 dark:text-gray-500">{row.customer.username}</p>
-          )}
-        </div>
-      ),
-    },
-    {
-      key: "status",
-      label: "Status",
-      sortable: true,
-      // width: "180px",
-      render: (_val, row) => {
-        return (
-          <span className="flex flex-wrap items-start gap-1.5 whitespace-nowrap">
-            <OrderStatusBadge order={row} variant="gradient" />
-            {row.is_rts && (
-              <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-400">
-                ⚡ RTS
-              </span>
-            )}
-          </span>
-        );
-      },
-    },
-    {
-      key: "payment_method",
-      label: "Payment Method",
-      // classNameTableCell: "py-0",
-      width: "0",
-      render: (val) => {
-        const pm = val as PaymentMethod;
-        return (
-          <span title={PAYMENT_METHOD_DETAILS[pm]?.text ?? pm}>{PAYMENT_METHOD_DETAILS[pm]?.icon ?? pm}</span>
-          // <Badge variant="light" color={((PAYMENT_METHOD_DETAILS[pm]?.color ?? 'light') as BadgeColor)}>
-          //   { PAYMENT_METHOD_DETAILS[pm]?.text ?? pm }
-          // </Badge>
-        );
-      },
-    },
-    {
-      key: "total",
-      label: "Total",
-      sortable: true,
-      align: "left",
-      render: (val, row) => {
-        let displayTotal = Number(val);
-        const s = row.status;
-        if (["pending-payment-1", "wait-verify-1", "paid-1", "waiting-transfer"].includes(s)) {
-          displayTotal = Number(row.bill1?.amount || 0);
-        } else if (["pending-payment-2", "wait-verify-2", "paid-2"].includes(s)) {
-          displayTotal = Number(row.bill2?.amount || 0);
-        }
-
-        return (
-          <span className="font-semibold text-black dark:text-white">
-            ฿{displayTotal.toLocaleString()}
-          </span>
-        );
-      },
-    },
-    {
-      key: "progress",
-      label: "Progress",
-      width: "130px",
-      noExport: true,
-      sortable: true,
-      sortValue: (row) => STATUS_ORDER.indexOf(row.status),
-      render: (_val, row) => {
-        const pct = STATUS_PROGRESS[row.status] ?? 0;
-        const barColor = pct === 0 ? "bg-gray-300 dark:bg-gray-600"
-          : pct <= 40 ? "bg-amber-400 dark:bg-amber-500"
-          : pct <= 65 ? "bg-blue-500 dark:bg-blue-400"
-          : pct < 100 ? "bg-teal-500 dark:bg-teal-400"
-          : "bg-emerald-500 dark:bg-emerald-400";
-        return (
-          <div className="flex flex-col gap-1.5 min-w-[100px]">
-            <div className="flex justify-between items-center">
-              <span className="text-xs text-gray-500 dark:text-gray-400">{pct}%</span>
-              <span className="text-xs text-gray-400 dark:text-gray-500">
-                {(row.bill1?.status === "paid" ? 1 : 0) + (!row.is_rts && row.bill2?.status === "paid" ? 1 : 0)}/{row.is_rts ? 1 : 2}
-              </span>
-            </div>
-            <div className="h-1.5 w-full rounded-full bg-gray-100 dark:bg-gray-700">
-              <div className={`h-1.5 rounded-full transition-all ${barColor}`} style={{ width: `${pct}%` }} />
-            </div>
-          </div>
-        );
-      },
-    },
-    {
-      key: "action",
-      label: "",
-      width: "80px",
-      render: (_val, row) => {
-        const isOpen = openDropdownId === String(row.id);
-        const btnRect = buttonRefs.current[row.id]?.getBoundingClientRect();
-        return (
-          <div className="relative">
-            <button
-              ref={(el) => { buttonRefs.current[row.id] = el; }}
-              className="dropdown-toggle"
-              onClick={() => setOpenDropdownId(isOpen ? null : String(row.id))}
-            >
-              <MoreDotIcon className="rotate-90 text-gray-400 hover:text-gray-700 dark:hover:text-gray-300 size-6" />
-            </button>
-            {isOpen && btnRect && createPortal(
-              <div
-                style={{
-                  position: 'fixed',
-                  top: btnRect.bottom,
-                  left: btnRect.right,
-                  zIndex: 9999,
-                }}
-              >
-                <Dropdown
-                  isOpen={isOpen}
-                  onClose={() => setOpenDropdownId(null)}
-                  className="w-40 p-2"
-                >
-                  <DropdownItem
-                    onItemClick={() => { setOpenDropdownId(null); onViewMore(row); }}
-                    className="flex w-full font-normal text-left text-gray-500 rounded-lg hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
-                  >
-                    View More
-                  </DropdownItem>
-                  <DropdownItem
-                    onItemClick={() => { setOpenDropdownId(null); navigate(`/jaonaichan/invoice/${row.id}`); }}
-                    className="flex w-full font-normal text-left text-gray-500 rounded-lg hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
-                  >
-                    Invoice
-                  </DropdownItem>
-                  <DropdownItem
-                    onItemClick={() => { setOpenDropdownId(null); onUpdateStatus(row); }}
-                    className="flex w-full font-normal text-left text-gray-500 rounded-lg hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
-                  >
-                    Update Status
-                  </DropdownItem>
-                  {(PACK_READY.has(row.status) && (row.status !== 'paid-1' || !!row.is_rts)) || PACKED_STATUSES.has(row.status) ? (
-                    <DropdownItem
-                      onItemClick={() => { setOpenDropdownId(null); navigate(`/barcode-pack?orderId=${row.id}`); }}
-                      className="flex w-full items-center gap-1.5 font-normal text-left text-gray-500 rounded-lg hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
-                    >
-                      <BoxCubeIcon className="size-4 shrink-0" />
-                      {PACKED_STATUSES.has(row.status) ? "View Pack" : "Pack Order"}
-                    </DropdownItem>
-                  ) : null}
-                </Dropdown>
-              </div>,
-              document.body
-            )}
-          </div>
-        );
-      },
-    },
-  ];
-
+const BULK_BTN = "flex size-10 items-center justify-center rounded-lg border bg-white shadow-sm transition-colors dark:bg-gray-800";
 
 const renderFeeInput = (
   value: string,
@@ -589,36 +160,17 @@ export default function Order() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { spinning, withSpinner } = useSpinner(false);
-  const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
-  const buttonRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  const {
-    displayOrders,
-    isLoading,
-    dateFilter,
-    handleFilterChange,
-    statusTab,
-    handleTabChange,
-    searchType,
-    setSearchType,
-    searchValue,
-    setSearchValue,
-    selectedStatuses,
-    setSelectedStatuses,
-    rtsFilter,
-    setRtsFilter,
-    loadOrders
-  } = useOrderList();
+  const list = useOrderList();
+  const { orders: rows, counts, pagination, reload } = list;
+  const [mergeTab, setMergeTab] = useState(false); // card #67 fills this tab later
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [toast, setToast] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const [exportFailed, setExportFailed] = useState(false);
+  useEffect(() => { setSelected(new Set()); }, [rows]);
 
-  const CARD_PAGE_SIZE = 10;
-  const [cardPage, setCardPage] = useState(1);
-  useEffect(() => { setCardPage(1); }, [displayOrders]);
-  const cardTotalPages = Math.max(1, Math.ceil(displayOrders.length / CARD_PAGE_SIZE));
-  const pagedOrders = displayOrders.slice((cardPage - 1) * CARD_PAGE_SIZE, cardPage * CARD_PAGE_SIZE);
-
-  const handleSaved = useCallback(() => {
-    loadOrders(dateFilter);
-  }, [loadOrders, dateFilter]);
+  const handleSaved = useCallback(() => { reload(); }, [reload]);
 
   const {
     viewOrder,
@@ -688,11 +240,6 @@ export default function Order() {
     }).catch(() => {/* silent */});
   }, [searchParams, setSearchParams, openDetails, setViewOrder]);
 
-  const columns = useMemo(
-    () => getOrderColumns(buttonRefs, openDropdownId, setOpenDropdownId, handleViewMore, navigate, (row) => handleOpenUpdateStatus([row])),
-    [openDropdownId, handleViewMore, navigate, handleOpenUpdateStatus]
-  );
-
   const manageOrdersColumns = useMemo(
     () => getManageOrderColumns(
       unitPrices, setUnitPrices,
@@ -708,6 +255,26 @@ export default function Order() {
     ]
   );
 
+  const filtering = list.searchValue !== "" || list.dateFrom !== "" || list.dateTo !== "" || list.selectedStatuses.length > 0 || list.rtsFilter;
+  const first = pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.per_page + 1;
+  const last = Math.min(pagination.page * pagination.per_page, pagination.total);
+  const targets = rows.filter(o => selected.has(o.id));
+  const manageable = targets.filter(o => (STATUS_MANAGE_ACTIONS[o.status]?.length ?? 0) > 0 && !o.bill2?.unit_prices_id);
+
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const n = await list.exportCsv();
+      setToast(`Export ${n} ออเดอร์ (ตามตัวกรองปัจจุบัน)`);
+    } catch {
+      setExportFailed(true);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const toggle = (id: number) => setSelected(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+
   if (spinning) {
     return <PageSpinner />;
   }
@@ -715,195 +282,142 @@ export default function Order() {
   return (
     <>
       <PageMeta
-        title="Order Dashboard | Admin Dashboard Template"
-        description="This is Order Dashboard page for Tailwind CSS Admin Dashboard Template"
+        title="Order Management | Jaonaichan Admin"
+        description="Order Management: search, filter, sort and export orders"
       />
-      <PageBreadcrumb pageTitle="Order Jaonaichan" />
+      <PageHeader title="Order Management" description="ออเดอร์ทั้งหมด — ค้นหา กรองวันที่ เรียงลำดับ และส่งออก CSV" />
 
-      {/* Desktop table */}
-      <div className="hidden min-[1025px]:block">
-      <CardFrame isLoading={isLoading}>
-        <DataTableOne<OrderIF>
-          title="Orders"
-          subtitle="Manage and track all customer orders."
-          columns={columns}
-          data={displayOrders}
-          rowKey="id"
-          selectable
-          searchable="header"
-          exportable="header"
-          customHeaderSearch={
-            <SmartSearchInput
-              searchType={searchType}
-              setSearchType={setSearchType}
-              searchValue={searchValue}
-              setSearchValue={setSearchValue}
-              selectedStatuses={selectedStatuses}
-              setSelectedStatuses={setSelectedStatuses}
-              statusOptions={STATUS_FILTER_OPTIONS}
-              rtsFilter={rtsFilter}
-              setRtsFilter={setRtsFilter}
-            />
-          }
-          headerFilter={<DateFilterDropdown value={dateFilter} onChange={handleFilterChange} />}
-          tabs={[
-            { value: "all", label: "All Order" },
-            { value: "unpaid", label: "Unpaid" },
-            { value: "paid", label: "Paid" },
-          ] as TabOption[]}
-          tabValue={statusTab}
-          onTabChange={handleTabChange}
-          // filters={[{
-          //   label: "Stock Status",
-          //   paramKey: "stock_status",
-          //   options: [
-          //     { label: "All", value: "" },
-          //     { label: "In Stock", value: "instock" },
-          //     { label: "Out of Stock", value: "outofstock" },
-          //     { label: "Backorder", value: "onbackorder" },
-          //   ],
-          // }]}
-          bulkActions={(selected, isAllSelected) => {
-            const targetOrders = isAllSelected ? displayOrders : selected;
-            
-            const manageableOrders = targetOrders.filter(o => 
-              (STATUS_MANAGE_ACTIONS[o.status]?.length ?? 0) > 0 && !o.bill2?.unit_prices_id
-            );
-            const canManage = manageableOrders.length > 0;
-            
-            return (
-              <div className="flex items-center gap-2">
-                {canManage && (
-                  <div className="group relative">
-                    <button
-                      onClick={() => initialManageOrders(manageableOrders)}
-                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:border-brand-500 hover:bg-brand-50 hover:text-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:hover:border-brand-500 dark:hover:bg-brand-500/10 dark:hover:text-brand-400 transition-colors shadow-sm"
-                    >
-                      <BoxIcon className="size-5" />
-                    </button>
-                    <div className="absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-gray-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 pointer-events-none dark:bg-gray-700 hidden sm:block">
-                      Manage {manageableOrders.length} Orders
-                      <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 border-4 border-transparent border-t-gray-900 dark:border-t-gray-700"></div>
-                    </div>
-                  </div>
-                )}
-                
-                <div className="group relative">
-                  <button
-                    onClick={() => handleOpenUpdateStatus(targetOrders)}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 hover:border-brand-500 hover:bg-brand-50 hover:text-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:hover:border-brand-500 dark:hover:bg-brand-500/10 dark:hover:text-brand-400 transition-colors shadow-sm"
-                  >
-                    <PencilIcon className="size-5" />
-                  </button>
-                  <div className="absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-gray-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 pointer-events-none dark:bg-gray-700 hidden sm:block">
-                    Update {isAllSelected ? "All" : selected.length} Orders
-                    <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 border-4 border-transparent border-t-gray-900 dark:border-t-gray-700"></div>
-                  </div>
-                </div>
-
-                <div className="group relative">
-                  <button
-                    onClick={() => handleOpenDelete(targetOrders)}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-gray-200 bg-white text-red-500 hover:border-red-500 hover:bg-red-50 hover:text-red-600 dark:border-gray-700 dark:bg-gray-800 dark:hover:border-red-500 dark:hover:bg-red-500/10 dark:hover:text-red-400 transition-colors shadow-sm"
-                  >
-                    <TrashBinIcon className="size-5" />
-                  </button>
-                  <div className="absolute -top-10 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-red-600 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 transition-opacity group-hover:opacity-100 pointer-events-none dark:bg-red-500 hidden sm:block">
-                    Cancel {isAllSelected ? "All" : selected.length} Orders
-                    <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 border-4 border-transparent border-t-red-600 dark:border-t-red-500"></div>
-                  </div>
-                </div>
-              </div>
-            );
-          }}
-        />
-      </CardFrame>
-      </div>
-
-      {/* Mobile/tablet card list */}
-      <div className="min-[1025px]:hidden">
-        {/* Tabs */}
-        <div className="flex gap-1 mb-3 rounded-xl border border-gray-200 bg-white p-1 dark:border-gray-700 dark:bg-gray-900">
-          {(["all", "unpaid", "paid"] as const).map((tab) => (
+      <section className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
+        <div role="tablist" aria-label="Order Management" className="flex gap-4 overflow-x-auto border-b border-gray-200 px-4 dark:border-gray-800 sm:gap-6 sm:px-6">
+          {[...TABS.map(t => ({ ...t, count: counts[t.value], active: !mergeTab && list.tab === t.value })), { value: "merge", label: "🔗 Merge Bills", count: null, active: mergeTab }].map(t => (
             <button
-              key={tab}
-              onClick={() => handleTabChange(tab)}
-              className={`flex-1 rounded-lg py-2 text-sm font-medium transition-colors ${
-                statusTab === tab
-                  ? "bg-brand-500 text-white"
-                  : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
-              }`}
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={t.active}
+              onClick={() => { if (t.value === "merge") setMergeTab(true); else { setMergeTab(false); list.setTab(t.value as OrderTab); } }}
+              className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 py-3 text-sm font-medium transition-colors ${t.active ? "border-brand-500 text-brand-500" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"}`}
             >
-              {tab === "all" ? "All Order" : tab === "unpaid" ? "Unpaid" : "Paid"}
+              {t.label}
+              {t.count !== null && <Badge size="sm" color={t.active ? "primary" : "light"}>{t.count}</Badge>}
             </button>
           ))}
         </div>
-        {/* Search + date filter */}
-        <div className="flex gap-2 mb-3">
-          <div className="flex-1">
-            <SmartSearchInput
-              searchType={searchType}
-              setSearchType={setSearchType}
-              searchValue={searchValue}
-              setSearchValue={setSearchValue}
-              selectedStatuses={selectedStatuses}
-              setSelectedStatuses={setSelectedStatuses}
-              statusOptions={STATUS_FILTER_OPTIONS}
-              rtsFilter={rtsFilter}
-              setRtsFilter={setRtsFilter}
-            />
+
+        {mergeTab ? (
+          <div className="px-4 py-12 text-center sm:px-6">
+            <p className="font-semibold text-gray-800 dark:text-white/90">Merge Bills</p>
+            <p className="text-sm text-gray-500 dark:text-gray-400">ฟีเจอร์รวมบิลจะเปิดใช้งานเร็วๆ นี้</p>
           </div>
-          <DateFilterDropdown value={dateFilter} onChange={handleFilterChange} />
-        </div>
-        {/* Cards */}
-        {isLoading ? (
-          <div className="flex justify-center py-12 text-sm text-gray-400">Loading…</div>
-        ) : displayOrders.length === 0 ? (
-          <div className="flex justify-center py-12 text-sm text-gray-400">No orders found</div>
         ) : (
           <>
-            <div className="flex flex-col gap-3">
-              {pagedOrders.map((order) => (
-                <ListCard
-                  key={order.id}
-                  order={order}
-                  onView={handleViewMore}
-                  onInvoice={(id) => navigate(`/jaonaichan/invoice/${id}`)}
-                  onUpdateStatus={(o) => handleOpenUpdateStatus([o])}
-                  onPack={
-                    (PACK_READY.has(order.status) && (order.status !== 'paid-1' || !!order.is_rts)) || PACKED_STATUSES.has(order.status)
-                      ? (o) => navigate(`/barcode-pack?orderId=${o.id}`)
-                      : undefined
-                  }
-                />
-              ))}
-            </div>
-            {cardTotalPages > 1 && (
-              <div className="flex items-center justify-between mt-4 px-1">
-                <span className="text-xs text-gray-400">
-                  {(cardPage - 1) * CARD_PAGE_SIZE + 1}–{Math.min(cardPage * CARD_PAGE_SIZE, displayOrders.length)} of {displayOrders.length}
-                </span>
-                <div className="flex gap-1">
-                  <button
-                    disabled={cardPage === 1}
-                    onClick={() => setCardPage((p) => p - 1)}
-                    className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-50 disabled:opacity-40 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-white/[0.04]"
-                  >
-                    Prev
-                  </button>
-                  <button
-                    disabled={cardPage === cardTotalPages}
-                    onClick={() => setCardPage((p) => p + 1)}
-                    className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-50 disabled:opacity-40 dark:border-gray-700 dark:text-gray-400 dark:hover:bg-white/[0.04]"
-                  >
-                    Next
-                  </button>
+            <div className="flex flex-col gap-4 border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6 xl:flex-row xl:items-start">
+              <SmartSearchInput
+                className="w-full xl:flex-1"
+                placeholder="ค้นหา Order no. / Member / ชื่อ / เบอร์"
+                searchType={list.searchType}
+                setSearchType={list.setSearchType}
+                searchValue={list.searchValue}
+                setSearchValue={list.setSearchValue}
+                selectedStatuses={list.selectedStatuses}
+                setSelectedStatuses={list.setSelectedStatuses}
+                statusOptions={STATUS_FILTER_OPTIONS}
+                rtsFilter={list.rtsFilter}
+                setRtsFilter={list.setRtsFilter}
+              />
+              <div className="grid grid-cols-2 gap-4 sm:flex sm:items-start">
+                <div className="col-span-2 sm:col-auto sm:w-44">
+                  <Select
+                    options={DATE_TYPES}
+                    placeholder={null}
+                    defaultValue={list.dateType}
+                    onChange={v => list.setDateType(v as typeof list.dateType)}
+                  />
                 </div>
+                <div className="sm:w-36"><DateField id="order-date-from" label="วันที่เริ่ม" placeholder="dd/mm/yyyy" value={list.dateFrom} onChange={list.setDateFrom} /></div>
+                <div className="sm:w-36"><DateField id="order-date-to" label="วันที่สิ้นสุด" placeholder="dd/mm/yyyy" value={list.dateTo} onChange={list.setDateTo} /></div>
+                {(list.dateFrom || list.dateTo) && (
+                  <Button variant="outline" size="sm" className="col-span-2 sm:col-auto" aria-label="ล้างวันที่" onClick={list.clearDates}>✕ ล้างวันที่</Button>
+                )}
+              </div>
+              <Button variant="outline" size="sm" className="xl:shrink-0" startIcon={<DownloadIcon className="size-5 shrink-0" />} disabled={exporting || pagination.total === 0} onClick={() => void exportCsv()}>
+                Export
+              </Button>
+            </div>
+
+            {selected.size > 0 && (
+              <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/[0.05] sm:px-6">
+                <span className="text-sm text-gray-600 dark:text-gray-300">เลือก {selected.size} ออเดอร์</span>
+                {manageable.length > 0 && (
+                  <button type="button" className={`${BULK_BTN} border-gray-200 text-gray-500 hover:border-brand-500 hover:bg-brand-50 hover:text-brand-500 dark:border-gray-700`} aria-label={`Manage ${manageable.length} Orders`} title={`Manage ${manageable.length} Orders`} onClick={() => initialManageOrders(manageable)}>
+                    <BoxIcon className="size-5" />
+                  </button>
+                )}
+                <button type="button" className={`${BULK_BTN} border-gray-200 text-gray-500 hover:border-brand-500 hover:bg-brand-50 hover:text-brand-500 dark:border-gray-700`} aria-label={`Update ${selected.size} Orders`} title={`Update ${selected.size} Orders`} onClick={() => handleOpenUpdateStatus(targets)}>
+                  <PencilIcon className="size-5" />
+                </button>
+                <button type="button" className={`${BULK_BTN} border-gray-200 text-red-500 hover:border-red-500 hover:bg-red-50 hover:text-red-600 dark:border-gray-700`} aria-label={`Cancel ${selected.size} Orders`} title={`Cancel ${selected.size} Orders`} onClick={() => handleOpenDelete(targets)}>
+                  <TrashBinIcon className="size-5" />
+                </button>
               </div>
             )}
+
+            {list.loadError ? (
+              <div className="px-4 py-12 text-center sm:px-6">
+                <p className="mb-4 text-sm text-error-600">โหลดออเดอร์ไม่สำเร็จ</p>
+                <Button size="sm" onClick={reload}>ลองใหม่</Button>
+              </div>
+            ) : list.isLoading && rows.length === 0 ? (
+              <p className="py-12 text-center text-sm text-gray-400">กำลังโหลดออเดอร์…</p>
+            ) : rows.length === 0 ? (
+              <div className="px-4 py-12 text-center sm:px-6">
+                <p className="font-semibold text-gray-800 dark:text-white/90">{filtering || counts.all > 0 ? "ไม่พบออเดอร์ที่ตรงกับเงื่อนไข" : "ยังไม่มีออเดอร์"}</p>
+                {(filtering || counts.all > 0) && <p className="text-sm text-gray-500 dark:text-gray-400">ลองเปลี่ยนคำค้นหา วันที่ หรือแท็บดูอีกครั้ง</p>}
+              </div>
+            ) : (
+              <div aria-busy={list.isLoading} className={list.isLoading ? "opacity-60" : ""}>
+                <OrderListTable
+                  rows={rows}
+                  sort={list.sort}
+                  onSort={list.toggleSort}
+                  selected={selected}
+                  onToggle={toggle}
+                  onToggleAll={checked => setSelected(checked ? new Set(rows.map(r => r.id)) : new Set())}
+                  onView={handleViewMore}
+                  onInvoice={o => navigate(`/jaonaichan/invoice/${o.id}`)}
+                  onUpdateStatus={o => handleOpenUpdateStatus([o])}
+                  onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
+                />
+              </div>
+            )}
+
+            <div className="flex flex-col gap-3 border-t border-gray-100 p-4 dark:border-white/[0.05] sm:flex-row sm:items-center sm:justify-between sm:px-6">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-theme-sm text-gray-500 dark:text-gray-400">
+                <span>{first}–{last} of {pagination.total}</span>
+                <span className="flex items-center gap-2">
+                  แสดง
+                  <span className="w-28">
+                    <Select
+                      options={PER_PAGE_OPTIONS.map(n => ({ value: String(n), label: String(n) }))}
+                      placeholder={null}
+                      defaultValue={String(list.perPage)}
+                      onChange={v => list.setPerPage(Number(v))}
+                    />
+                  </span>
+                  ต่อหน้า
+                </span>
+              </div>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" className="flex-1 sm:flex-none" disabled={list.page <= 1} onClick={() => list.setPage(list.page - 1)}>Prev</Button>
+                <Button variant="outline" size="sm" className="flex-1 sm:flex-none" disabled={list.page >= pagination.total_pages} onClick={() => list.setPage(list.page + 1)}>Next</Button>
+              </div>
+            </div>
           </>
         )}
-      </div>
+      </section>
+
+      {toast && <Toast message={toast} onHide={() => setToast("")} />}
+      <AlertModal isOpen={exportFailed} onClose={() => setExportFailed(false)} variant="error" message="ส่งออกไม่สำเร็จ กรุณาลองใหม่" />
 
       {/* Modal Manage Orders */}
       <Modal
