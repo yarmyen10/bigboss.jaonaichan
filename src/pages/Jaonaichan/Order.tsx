@@ -311,9 +311,9 @@ export default function Order() {
           </div>
         ) : (
           <>
-            <div className="flex flex-col gap-4 border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6 lg:flex-row lg:items-start">
+            <div className="flex flex-col gap-4 border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6 xl:flex-row xl:items-start">
               <SmartSearchInput
-                className="w-full lg:flex-1"
+                className="w-full xl:flex-1"
                 placeholder="ค้นหา Order no. / Member / ชื่อ / เบอร์"
                 searchType={list.searchType}
                 setSearchType={list.setSearchType}
@@ -340,7 +340,7 @@ export default function Order() {
                   <Button variant="outline" size="sm" className="col-span-2 sm:col-auto" aria-label="ล้างวันที่" onClick={list.clearDates}>✕ ล้างวันที่</Button>
                 )}
               </div>
-              <Button variant="outline" size="sm" className="lg:shrink-0" startIcon={<DownloadIcon className="size-5 shrink-0" />} disabled={exporting || pagination.total === 0} onClick={() => void exportCsv()}>
+              <Button variant="outline" size="sm" className="xl:shrink-0" startIcon={<DownloadIcon className="size-5 shrink-0" />} disabled={exporting || pagination.total === 0} onClick={() => void exportCsv()}>
                 Export
               </Button>
             </div>

@@ -26,8 +26,8 @@ export const fmtDate = (s: string | null | undefined): string => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "—";
 };
 
-const TH = "px-4 py-3 text-start text-theme-xs font-medium whitespace-nowrap text-gray-500 dark:text-gray-400";
-const TD = "px-4 py-3 text-theme-sm whitespace-nowrap";
+const TH = "px-3 py-3 text-start text-theme-xs font-medium whitespace-nowrap text-gray-500 dark:text-gray-400";
+const TD = "px-3 py-3 text-theme-sm whitespace-nowrap";
 
 const COLUMNS: { key: OrderSortKey; label: string; end?: boolean }[] = [
   { key: "id", label: "Order no." },
@@ -53,7 +53,7 @@ function Progress({ o }: { o: OrderListRow }) {
   const bar = STATUS_PROGRESS_COLOR[getOrderStatusDisplay(statusInput(o)).color];
   const pct = o.list.progress;
   return (
-    <div className="w-32">
+    <div className="w-28">
       <div className="mb-1 flex items-center justify-between gap-2 text-theme-xs text-gray-500 dark:text-gray-400">
         <span>{pct}%</span>
         <span>จ่าย {o.list.bills_paid}/{o.list.bills_total} บิล</span>
