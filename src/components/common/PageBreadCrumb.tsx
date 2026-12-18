@@ -2,9 +2,11 @@ import { Link } from "react-router";
 
 interface BreadcrumbProps {
   pageTitle: string;
+  /** hide the "Home > title" trail below md (the title stays) */
+  hideTrailOnMobile?: boolean;
 }
 
-const PageBreadcrumb: React.FC<BreadcrumbProps> = ({ pageTitle }) => {
+const PageBreadcrumb: React.FC<BreadcrumbProps> = ({ pageTitle, hideTrailOnMobile = false }) => {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
       <h2
@@ -13,7 +15,7 @@ const PageBreadcrumb: React.FC<BreadcrumbProps> = ({ pageTitle }) => {
       >
         {pageTitle}
       </h2>
-      <nav>
+      <nav className={hideTrailOnMobile ? "hidden md:block" : undefined}>
         <ol className="flex items-center gap-1.5">
           <li>
             <Link
