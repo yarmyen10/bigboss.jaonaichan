@@ -168,7 +168,7 @@ export default function Order() {
   const { spinning, withSpinner } = useSpinner(false);
 
   const list = useOrderList();
-  const isMd = useMinWidth(768); // Tailwind md: from here the table + wide toolbar, below it cards + the compact toolbar
+  const isLg = useMinWidth(1024); // Tailwind lg (ADR rule 10): from here the table + wide toolbar, below it cards + the compact toolbar
   const tabsRef = useRef<HTMLDivElement>(null);
   const { orders: rows, counts, pagination, reload } = list;
   const [mergeTab, setMergeTab] = useState(false); // card #67 fills this tab later
@@ -329,7 +329,9 @@ export default function Order() {
       <PageHeader compactOnMobile title="Order Management" description="ออเดอร์ทั้งหมด — ค้นหา กรองวันที่ เรียงลำดับ และส่งออก CSV" />
 
       <section className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-        <div ref={tabsRef} role="tablist" aria-label="Order Management" className="flex gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain px-4 shadow-[inset_0_-1px_0_var(--color-gray-200)] dark:shadow-[inset_0_-1px_0_var(--color-gray-800)] sm:gap-6 sm:px-6">
+        {/* the strip's line lives on the wrapper; the strip's -mb-px lets the active tab's underline cover it, and nothing inside the strip hangs out of it, so it never scrolls up/down */}
+        <div className="border-b border-gray-200 dark:border-gray-800">
+        <div ref={tabsRef} role="tablist" aria-label="Order Management" className="-mb-px flex gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain px-4 sm:gap-6 sm:px-6">
           {[...TABS.map(t => ({ ...t, count: counts[t.value], active: !mergeTab && list.tab === t.value })), { value: "merge", label: "🔗 Merge Bills", count: null, active: mergeTab }].map(t => (
             <button
               key={t.value}
@@ -344,6 +346,7 @@ export default function Order() {
             </button>
           ))}
         </div>
+        </div>
 
         {mergeTab ? (
           <div className="px-4 py-12 text-center sm:px-6">
@@ -352,7 +355,7 @@ export default function Order() {
           </div>
         ) : (
           <>
-            {!isMd ? (
+            {!isLg ? (
               <OrderMobileToolbar
                 search={searchBox("min-w-0 flex-1", "ค้นหาออเดอร์ / สมาชิก")}
                 dateType={list.dateType}
@@ -422,7 +425,7 @@ export default function Order() {
               </div>
             ) : (
               <div aria-busy={list.isLoading} className={list.isLoading ? "opacity-60" : ""}>
-                {isMd ? (
+                {isLg ? (
                   <OrderListTable
                     rows={rows}
                     sort={list.sort}
