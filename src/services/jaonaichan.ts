@@ -1,5 +1,5 @@
 import { apiFetch, apiRequest } from "../api/client";
-import { OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderEditDryRun, OrderEditFailure, OrderEditProduct, OrderEditRequest, OrderEditSaved, OrderExportResponse, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
+import { MergeCandidatesResponse, MergeFailure, MergePreview, OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderEditDryRun, OrderEditFailure, OrderEditProduct, OrderEditRequest, OrderEditSaved, OrderExportResponse, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
 import type { DashboardStats } from '../interfaces/dashboard.jaonaichan';
 import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../interfaces/profile.jaonaichan";
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
@@ -168,6 +168,16 @@ export async function patchBill2(
 /** Cancel / restore a bill (business-rules §5). The server checks the status; a refusal comes back as { success: false, message }. */
 export async function postOrderBillAction(orderId: number, action: "cancel" | "restore"): Promise<OrderBillActionResponse> {
     return apiRequest(`/jaonaichan/v1/orders/${orderId}/${action}`, { method: "POST" });
+}
+
+/** Merge Bills tab (card #67, read only): customers that have a pair to merge; q = the list's search (username / name / phone / order no.). */
+export async function getMergeCandidates(q = ""): Promise<MergeCandidatesResponse> {
+    return apiRequest(`/jaonaichan/v1/merge/candidates?${new URLSearchParams({ q })}`);
+}
+
+/** What merging these orders would cost (business-rules §7.4). Nothing is written. A refusal is { success: false, code, message } (400 / 404). */
+export async function postMergePreview(orderIds: number[], targetId?: number): Promise<MergePreview | MergeFailure> {
+    return apiRequest(`/jaonaichan/v1/merge/preview`, { method: "POST", body: JSON.stringify({ order_ids: orderIds, ...(targetId ? { target_id: targetId } : {}) }) });
 }
 
 /** Edit Bill (business-rules §5A). dry_run → what would change; else the saved order. A refusal is { success: false, code, message } (400 / 409). */
