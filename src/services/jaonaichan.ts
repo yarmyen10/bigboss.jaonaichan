@@ -1,5 +1,5 @@
 import { apiFetch, apiRequest } from "../api/client";
-import { OrderDateType, OrderDetailResponse, OrderExportResponse, OrderItemEdit, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
+import { OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderExportResponse, OrderItemEdit, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
 import type { DashboardStats } from '../interfaces/dashboard.jaonaichan';
 import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../interfaces/profile.jaonaichan";
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
@@ -189,6 +189,11 @@ export async function patchOrderItems(
         method: "PATCH",
         body: JSON.stringify({ items }),
     });
+}
+
+/** Cancel / restore a bill (business-rules §5). The server checks the status; a refusal comes back as { success: false, message }. */
+export async function postOrderBillAction(orderId: number, action: "cancel" | "restore"): Promise<OrderBillActionResponse> {
+    return apiRequest(`/jaonaichan/v1/orders/${orderId}/${action}`, { method: "POST" });
 }
 
 export async function patchOrderStatus(orderId: number, status: string): Promise<unknown> {

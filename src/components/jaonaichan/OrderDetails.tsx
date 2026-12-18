@@ -7,7 +7,9 @@ import { Order, OrderBillState, OrderDetailResponse, OrderItem, OrderItemEdit, O
 import { getBillSlipObjectUrl, getOrder, patchBill1, patchBill2, patchOrderItems, patchOrderShipping, reVerifySlip } from "../../services/jaonaichan";
 import { formatOrderNo } from "../../utils/orderNo";
 import OrderStatusBadge from "./OrderStatusBadge";
-import { TypeChip } from "./OrderListTable";
+import { TypeChip, typeLabel } from "./OrderListTable";
+import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
+import { OrderBillTarget, RED_BUTTON } from "./OrderBillDialog";
 import { CloseIcon, PencilIcon } from "../../icons";
 
 const stripHtml = (html: string) =>
@@ -21,6 +23,10 @@ interface OrderDetailsProps {
   onInvoice?: (o: Order) => void;
   onUpdateStatus?: (o: Order) => void;
   onPack?: (o: Order) => void;
+  // ยกเลิกบิล / ↺ กู้คืนบิล (business-rules §5): the page opens its confirm dialog; shown only when the server says can_cancel / can_restore
+  onCancelBill?: (t: OrderBillTarget) => void;
+  onRestoreBill?: (t: OrderBillTarget) => void;
+  reloadKey?: number;   // bump to reload the detail (after a cancel / restore)
 }
 
 const PAYMENT_LABEL: Record<string, string> = {
@@ -212,7 +218,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
 
 // The order drawer (business-rules §4): right side on tablet/desktop, full screen on a phone. Money, the summary box,
 // "ลูกค้าเห็น" and the history come from the server (GET /orders/{id} detail{}) — the same helper as the list.
-export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack }: OrderDetailsProps) {
+export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onCancelBill, onRestoreBill, reloadKey = 0 }: OrderDetailsProps) {
   const [loaded, setDetail] = useState<OrderDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -256,7 +262,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
       .then(d => { if (d?.id) setDetail(d); else setLoadError(true); })   // apiRequest does not throw on a 5xx: an error body has no id
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
-  }, [isOpen, order?.id, attempt]);
+  }, [isOpen, order?.id, attempt, reloadKey]);
 
   // the last order's detail stays in state after close: never show it for another order (it flashed on reopen)
   const detail = loaded && loaded.id === order?.id ? loaded : null;
@@ -458,7 +464,17 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const cancelledAt = meta?.cancelled_at ?? null;
   const editable = displayed.status !== "completed";
   const packable = (displayed.status === "paid-1" && !!displayed.is_rts) || displayed.status === "paid-2";
-  const hasFooter = Boolean(onInvoice || onUpdateStatus || (onPack && packable));
+  const canCancel = Boolean(onCancelBill && meta?.can_cancel);
+  const canRestore = Boolean(onRestoreBill && meta?.can_restore);
+  const hasFooter = Boolean(onInvoice || onUpdateStatus || (onPack && packable) || canCancel || canRestore);
+  const billTarget = (): OrderBillTarget => ({
+    id: displayed.id,
+    username: displayed.customer.username ?? "",
+    type: typeLabel(displayed.is_rts, round),
+    total: meta?.total_amount ?? Number(displayed.total),
+    paid: meta?.paid_amount ?? 0,
+    restoreTo: meta?.status_before_cancel ? getOrderStatusDisplay({ ...displayed, status: meta.status_before_cancel }).text : undefined,
+  });
   const itemDiscount = items.reduce((s, i) => s + Number(i.discount || 0), 0);
   const billLabel = (n: 1 | 2) => displayed.is_rts ? "Bill" : n === 1 ? "Bill 1 · บิลจีน" : "Bill 2 · บิลไทย";
   const lightboxImg = lightbox ? (lightbox.product.image?.large ?? lightbox.product.image?.full ?? lightbox.product.image?.medium ?? lightbox.product.image?.thumbnail ?? null) : null;
@@ -864,6 +880,8 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
         {/* Footer */}
         {hasFooter && (
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-gray-200 p-4 dark:border-gray-800 sm:px-6">
+            {canCancel && <button type="button" className={`${RED_BUTTON} w-full sm:mr-auto sm:w-auto`} onClick={() => onCancelBill?.(billTarget())}>ยกเลิกบิล</button>}
+            {canRestore && <Button size="sm" className="w-full sm:mr-auto sm:w-auto" onClick={() => onRestoreBill?.(billTarget())}>↺ กู้คืนบิล</Button>}
             {onInvoice && <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => onInvoice(displayed)}>Invoice</Button>}
             {onUpdateStatus && <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => onUpdateStatus(displayed)}>Status</Button>}
             {onPack && packable && <Button size="sm" className="flex-1 sm:flex-none" onClick={() => onPack(displayed)}>Pack</Button>}
