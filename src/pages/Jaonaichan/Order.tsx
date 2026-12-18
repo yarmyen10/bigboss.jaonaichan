@@ -35,6 +35,8 @@ import ProductDetailsCard from "../../components/jaonaichan/ProductDetailsCard";
 import OrderDetails from "../../components/jaonaichan/OrderDetails";
 import BottomSheet from "../../components/ui/bottom-sheet/BottomSheet";
 import { PER_PAGE_OPTIONS, useOrderList } from "../../hooks/jaonaichan/useOrderList";
+import { useMergeCandidates } from "../../hooks/jaonaichan/useMergeCandidates";
+import MergeBillsTab from "../../components/jaonaichan/MergeBillsTab";
 import { useManageProducts } from "../../hooks/jaonaichan/useManageProducts";
 import { useOrderModals } from "../../hooks/jaonaichan/useOrderModals";
 import BillPreviewTable from "../../components/jaonaichan/BillPreviewTable";
@@ -171,7 +173,8 @@ export default function Order() {
   const isLg = useMinWidth(1024); // Tailwind lg (ADR rule 10): from here the table + wide toolbar, below it cards + the compact toolbar
   const tabsRef = useRef<HTMLDivElement>(null);
   const { orders: rows, counts, pagination, reload } = list;
-  const [mergeTab, setMergeTab] = useState(false); // card #67 fills this tab later
+  const [mergeTab, setMergeTab] = useState(false);
+  const merge = useMergeCandidates(list.q);   // always loaded: the tab's number is the customer count
   // the tab strip scrolls sideways on a phone: keep the active tab fully in view (on load and when it changes)
   useEffect(() => { tabsRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ inline: "nearest", block: "nearest" }); }, [list.tab, mergeTab, spinning]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -180,7 +183,8 @@ export default function Order() {
   const [exportFailed, setExportFailed] = useState(false);
   useEffect(() => { setSelected(new Set()); }, [rows]);
 
-  const handleSaved = useCallback(() => { reload(); }, [reload]);
+  const mergeReload = merge.reload;
+  const handleSaved = useCallback(() => { reload(); mergeReload(); }, [reload, mergeReload]);
 
   // ยกเลิกบิล / ↺ กู้คืนบิล (business-rules §5): one confirm dialog for the drawer and the table's "↺ กู้คืน" link
   const [billAction, setBillAction] = useState<{ action: OrderBillAction; target: OrderBillTarget } | null>(null);
@@ -191,7 +195,7 @@ export default function Order() {
     restoreTo: o.list.status_before_cancel ? getOrderStatusDisplay({ ...statusInput(o), status: o.list.status_before_cancel }).text : undefined,
   } });
   const billDone = (action: OrderBillAction, id: number) => {
-    reload();                               // row, tab counts
+    handleSaved();                          // row, tab counts (and the Merge Bills customers)
     setEditOnOpen(false);                   // a reload after cancel / restore must not reopen edit mode
     setDrawerReload(n => n + 1);            // the drawer, when it is open
     setToast(`${action === "cancel" ? "ยกเลิกบิล" : "กู้คืนบิล"} ${formatOrderNo(id)} แล้ว`);
@@ -332,7 +336,7 @@ export default function Order() {
         {/* the strip's line lives on the wrapper; the strip's -mb-px lets the active tab's underline cover it, and nothing inside the strip hangs out of it, so it never scrolls up/down */}
         <div className="border-b border-gray-200 dark:border-gray-800">
         <div ref={tabsRef} role="tablist" aria-label="Order Management" className="-mb-px flex gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain px-4 sm:gap-6 sm:px-6">
-          {[...TABS.map(t => ({ ...t, count: counts[t.value], active: !mergeTab && list.tab === t.value })), { value: "merge", label: "🔗 Merge Bills", count: null, active: mergeTab }].map(t => (
+          {[...TABS.map(t => ({ ...t, count: counts[t.value], active: !mergeTab && list.tab === t.value })), { value: "merge", label: "🔗 Merge Bills", count: merge.count, active: mergeTab }].map(t => (
             <button
               key={t.value}
               type="button"
@@ -349,10 +353,19 @@ export default function Order() {
         </div>
 
         {mergeTab ? (
-          <div className="px-4 py-12 text-center sm:px-6">
-            <p className="font-semibold text-gray-800 dark:text-white/90">Merge Bills</p>
-            <p className="text-sm text-gray-500 dark:text-gray-400">ฟีเจอร์รวมบิลจะเปิดใช้งานเร็วๆ นี้</p>
-          </div>
+          <>
+            {/* the list's search applies (Order no. / Member / name / phone); dates, status filters and Export do not */}
+            <div className="border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6">{searchBox("w-full", "ค้นหา Order no. / Member / ชื่อ / เบอร์")}</div>
+            <MergeBillsTab
+              customers={merge.customers}
+              count={merge.count}
+              isLoading={merge.isLoading}
+              loadError={merge.loadError}
+              searching={list.q !== ""}
+              onRetry={merge.reload}
+              onView={id => { getOrder(id).then((order: OrderIF) => { setEditOnOpen(false); handleViewMore(order); }).catch(() => {/* silent, like ?orderId= */}); }}
+            />
+          </>
         ) : (
           <>
             {!isLg ? (
@@ -875,7 +888,7 @@ export default function Order() {
         onRestoreBill={target => setBillAction({ action: "restore", target })}
         reloadKey={drawerReload}
         editOnOpen={editOnOpen}
-        onEditSaved={o => { setEditOnOpen(false); reload(); setToast(`แก้ไขบิล ${formatOrderNo(o.id)} แล้ว`); }}
+        onEditSaved={o => { setEditOnOpen(false); handleSaved(); setToast(`แก้ไขบิล ${formatOrderNo(o.id)} แล้ว`); }}
       />
       <OrderBillDialog
         action={billAction?.action ?? null}

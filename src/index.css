@@ -143,7 +143,10 @@ layer(base);
 
   --color-theme-pink-500: #ee46bc;
 
+  --color-theme-purple-25: #faf8ff;
+  --color-theme-purple-50: #f4f3ff;
   --color-theme-purple-500: #7a5af8;
+  --color-theme-purple-700: #5925dc;
 
   --shadow-theme-md: 0px 4px 8px -2px rgba(16, 24, 40, 0.1),
     0px 2px 4px -2px rgba(16, 24, 40, 0.06);

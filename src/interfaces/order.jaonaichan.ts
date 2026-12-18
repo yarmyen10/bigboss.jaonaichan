@@ -463,3 +463,71 @@ export interface ApiErrorResponse {
     message: string
     valid_statuses?: string[]
 }
+
+// =============================================================================
+// Merge Bills (card #67) — GET /merge/candidates · POST /merge/preview (read only)
+// =============================================================================
+
+/** one order as the Merge Bills tables show it (server: Merge_API::row) */
+export interface MergeOrderRow {
+    id: number
+    no: string                        // "ORD-008889"
+    date: string | null               // "Y-m-d H:i:s"
+    status: string                    // real WC status
+    label: string                     // display group name ("Pending Payment")
+    rts: boolean
+    round: string | null
+    stage: 'RTS' | 'B1' | 'B2'
+    bill: 'Bill 1' | 'Bill 2' | null  // null for RTS
+    total: number
+    outstanding: number
+    progress: number
+    bills_paid: number
+    bills_total: number
+    eligible: boolean
+    reason: string | null             // why it cannot be ticked
+}
+
+export interface MergeCustomer {
+    username: string
+    name: string
+    phone: string
+    orders_count: number
+    eligible_count: number
+    due: number
+    suggested: number[]               // ids to pre-tick on the first expand
+    orders: MergeOrderRow[]
+}
+
+export interface MergeCandidatesResponse {
+    count: number                     // customers (the tab number)
+    customers: MergeCustomer[]
+}
+
+export interface MergePreviewItem { item_id: number; product_id: number; name: string; qty: number; total: number }
+
+export interface MergePreviewSettings { shipping_cost: number; free_min: number }
+
+/** POST /merge/preview when the server could read every order; ok = false → `block` says why (nothing below `settings` is sent then) */
+export interface MergePreview {
+    ok: boolean
+    block: string | null
+    orders: (MergeOrderRow & { items: MergePreviewItem[] })[]
+    targets: number[]                 // orders that may be the main order
+    default_target: number | null
+    target_id: number | null
+    settings: MergePreviewSettings
+    unpaid?: { order_id: number; no: string; bill: 1 | 2; amount: number }[]
+    unpaid_sum?: number
+    rts_goods?: number
+    new_shipping?: number | null
+    duplicate_shipping?: number
+    collect?: number
+    refund?: number
+    result?: 'collect' | 'refund' | 'paid'
+    target_stage?: 'RTS' | 'B1' | 'B2'
+    target_status?: string
+}
+
+/** 400 / 404 */
+export interface MergeFailure { success: false; code: string; message: string }

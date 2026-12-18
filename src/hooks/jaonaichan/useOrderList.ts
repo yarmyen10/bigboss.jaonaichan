@@ -106,6 +106,7 @@ export function useOrderList() {
 
   return {
     orders, counts, pagination, isLoading, loadError, reload,
+    q: base.q ?? "",   // the debounced general search: the Merge Bills tab filters with the same text
     tab, setTab,
     dateType, setDateType, dateFrom, setDateFrom, dateTo, setDateTo, clearDates,
     sort, toggleSort,
