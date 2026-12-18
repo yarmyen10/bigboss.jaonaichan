@@ -3,13 +3,14 @@ import { createPortal } from "react-dom";
 import { Modal } from "../ui/modal";
 import Badge, { BadgeColor } from "../ui/badge/Badge";
 import Button from "../ui/button/Button";
-import { Order, OrderBillState, OrderDetailResponse, OrderItem, OrderItemEdit, OrderListRow, OrderSummaryBoxKind } from "../../interfaces/order.jaonaichan";
-import { getBillSlipObjectUrl, getOrder, patchBill1, patchBill2, patchOrderItems, patchOrderShipping, reVerifySlip } from "../../services/jaonaichan";
+import { Order, OrderBillState, OrderDetailResponse, OrderEditSaved, OrderItem, OrderListRow, OrderSummaryBoxKind } from "../../interfaces/order.jaonaichan";
+import { getBillSlipObjectUrl, getOrder, patchOrderShipping, reVerifySlip } from "../../services/jaonaichan";
 import { formatOrderNo } from "../../utils/orderNo";
 import OrderStatusBadge from "./OrderStatusBadge";
 import { TypeChip, typeLabel } from "./OrderListTable";
 import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
 import { OrderBillTarget, RED_BUTTON } from "./OrderBillDialog";
+import OrderBillEditor from "./OrderBillEditor";
 import { CloseIcon, PencilIcon } from "../../icons";
 
 const stripHtml = (html: string) =>
@@ -27,6 +28,9 @@ interface OrderDetailsProps {
   onCancelBill?: (t: OrderBillTarget) => void;
   onRestoreBill?: (t: OrderBillTarget) => void;
   reloadKey?: number;   // bump to reload the detail (after a cancel / restore)
+  // Edit Bill (business-rules §5A): the "✎ Edit" button + edit mode exist only when the page passes onEditSaved
+  onEditSaved?: (o: OrderEditSaved) => void;
+  editOnOpen?: boolean; // open straight in edit mode (the table's ⋯ "✎ Edit Bill"), when the server allows it
 }
 
 const PAYMENT_LABEL: Record<string, string> = {
@@ -218,7 +222,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
 
 // The order drawer (business-rules §4): right side on tablet/desktop, full screen on a phone. Money, the summary box,
 // "ลูกค้าเห็น" and the history come from the server (GET /orders/{id} detail{}) — the same helper as the list.
-export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onCancelBill, onRestoreBill, reloadKey = 0 }: OrderDetailsProps) {
+export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onCancelBill, onRestoreBill, reloadKey = 0, onEditSaved, editOnOpen = false }: OrderDetailsProps) {
   const [loaded, setDetail] = useState<OrderDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -230,19 +234,8 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const [reVerifying, setReVerifying] = useState(false);
   const [reVerifyError, setReVerifyError] = useState<string | null>(null);
 
-  const [editItemsMode, setEditItemsMode] = useState(false);
-  const [editItems, setEditItems] = useState<OrderItemEdit[]>([]);
-  const [newItemRow, setNewItemRow] = useState({ name: "", quantity: 1, unit_price: 0 });
-  const [savingItems, setSavingItems] = useState(false);
-  const [saveItemsError, setSaveItemsError] = useState<string | null>(null);
-
-  type Bill2EditRow = { productId: number; itemId: number; name: string; quantity: number; unitPrice: number; cs: number; fee: number };
   const [showBill2, setShowBill2] = useState(false);
-  const [editBill2Mode, setEditBill2Mode] = useState(false);
-  const [editBill2Items, setEditBill2Items] = useState<Bill2EditRow[]>([]);
-  const [editBill2LocalShipping, setEditBill2LocalShipping] = useState(0);
-  const [savingBill2, setSavingBill2] = useState(false);
-  const [saveBill2Error, setSaveBill2Error] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
 
   const [editShippingOpen, setEditShippingOpen] = useState(false);
   const [shippingInput, setShippingInput] = useState({ name: "", phone: "", address: "" });
@@ -254,15 +247,18 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
     setLoadError(false);
     setDetail(null);
     setReVerifyError(null);
-    setEditItemsMode(false);
     setShowBill2(false);
-    setEditBill2Mode(false);
+    setEditing(false);
     setLightbox(null);
     getOrder(order.id)
-      .then(d => { if (d?.id) setDetail(d); else setLoadError(true); })   // apiRequest does not throw on a 5xx: an error body has no id
+      .then(d => {
+        if (!d?.id) { setLoadError(true); return; }   // apiRequest does not throw on a 5xx: an error body has no id
+        setDetail(d);
+        if (editOnOpen && onEditSaved && d.detail?.can_edit) setEditing(true);
+      })
       .catch(() => setLoadError(true))
       .finally(() => setLoading(false));
-  }, [isOpen, order?.id, attempt, reloadKey]);
+  }, [isOpen, order?.id, attempt, reloadKey]); // eslint-disable-line react-hooks/exhaustive-deps -- editOnOpen is read once per load
 
   // the last order's detail stays in state after close: never show it for another order (it flashed on reopen)
   const detail = loaded && loaded.id === order?.id ? loaded : null;
@@ -311,107 +307,18 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
       if (lightbox) { setLightbox(null); return; }
       if (previewUrl) { setPreviewUrl(null); return; }
       if (document.querySelector(".modal")) return;
+      if (editing) { setEditing(false); return; }
       onClose();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, lightbox, previewUrl, onClose]);
+  }, [isOpen, lightbox, previewUrl, editing, onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = "unset"; };
   }, [isOpen]);
-
-  const startEditItems = () => {
-    setEditItems(items.map(i => ({ item_id: i.item_id, name: i.name, quantity: i.quantity, unit_price: Number(i.unit_price) })));
-    setNewItemRow({ name: "", quantity: 1, unit_price: 0 });
-    setSaveItemsError(null);
-    setEditItemsMode(true);
-  };
-
-  const editItemsTotal = () => {
-    const base = editItems.reduce((s, i) => s + i.quantity * i.unit_price, 0);
-    const extra = newItemRow.name.trim() ? newItemRow.quantity * newItemRow.unit_price : 0;
-    return base + extra;
-  };
-
-  const syncBillToTotal = async (before: Order | OrderDetailResponse, newTotal: number) => {
-    if (Number(before.total) === newTotal) return;
-    const bill1Paid = before.bill1.status === "paid";
-    if (before.is_rts || !bill1Paid) {
-      await patchBill1(before.id, newTotal);
-    } else {
-      await patchBill2(before.id, newTotal - Number(before.bill1.amount));
-    }
-  };
-
-  const handleSaveItems = async () => {
-    if (!displayed) return;
-    setSavingItems(true);
-    setSaveItemsError(null);
-    try {
-      const all: OrderItemEdit[] = newItemRow.name.trim()
-        ? [...editItems, { name: newItemRow.name, quantity: newItemRow.quantity, unit_price: newItemRow.unit_price }]
-        : editItems;
-      const res = await patchOrderItems(displayed.id, all);
-      await syncBillToTotal(displayed, Number(res.data.total));
-      const fresh = await getOrder(displayed.id);
-      setDetail(fresh);
-      setEditItemsMode(false);
-    } catch (err: unknown) {
-      setSaveItemsError((err as { message?: string })?.message ?? "เกิดข้อผิดพลาด กรุณาลองใหม่");
-    } finally {
-      setSavingItems(false);
-    }
-  };
-
-  const startEditBill2 = () => {
-    if (!displayed) return;
-    const upMap = displayed.bill2.unit_prices ?? {};
-    const csMap = displayed.bill2.china_shipping_by_product ?? {};
-    const ifMap = displayed.bill2.import_fee_by_product ?? {};
-    setEditBill2Items(items.map(i => ({
-      productId: i.product.id,
-      itemId: i.item_id,
-      name: i.name,
-      quantity: i.quantity,
-      unitPrice: upMap[i.product.id] ?? 0,
-      cs: csMap[i.product.id] ?? 0,
-      fee: ifMap[i.product.id] ?? 0,
-    })));
-    setEditBill2LocalShipping(Number(displayed.bill2.local_shipping ?? 0));
-    setSaveBill2Error(null);
-    setEditBill2Mode(true);
-  };
-
-  const editBill2Total = () =>
-    editBill2Items.reduce((s, r) => s + r.unitPrice + r.cs + r.fee, 0) + editBill2LocalShipping;
-
-  const handleSaveBill2 = async () => {
-    if (!displayed) return;
-    setSavingBill2(true);
-    setSaveBill2Error(null);
-    try {
-      const upMap: Record<number, number> = {};
-      const csMap: Record<number, number> = {};
-      const ifMap: Record<number, number> = {};
-      for (const row of editBill2Items) {
-        upMap[row.productId] = row.unitPrice;
-        csMap[row.productId] = row.cs;
-        ifMap[row.productId] = row.fee;
-      }
-      const newAmount = editBill2Total();
-      await patchBill2(displayed.id, newAmount, undefined, undefined, upMap, undefined, csMap, ifMap, editBill2LocalShipping);
-      const fresh = await getOrder(displayed.id);
-      setDetail(fresh);
-      setEditBill2Mode(false);
-    } catch (err: unknown) {
-      setSaveBill2Error((err as { message?: string })?.message ?? "เกิดข้อผิดพลาด กรุณาลองใหม่");
-    } finally {
-      setSavingBill2(false);
-    }
-  };
 
   const handleReVerify = async (bill: 1 | 2) => {
     if (!displayed) return;
@@ -466,7 +373,8 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const packable = (displayed.status === "paid-1" && !!displayed.is_rts) || displayed.status === "paid-2";
   const canCancel = Boolean(onCancelBill && meta?.can_cancel);
   const canRestore = Boolean(onRestoreBill && meta?.can_restore);
-  const hasFooter = Boolean(onInvoice || onUpdateStatus || (onPack && packable) || canCancel || canRestore);
+  const canEditFlow = Boolean(onEditSaved && meta);
+  const hasFooter = Boolean(onInvoice || onUpdateStatus || (onPack && packable) || canCancel || canRestore || canEditFlow);
   const billTarget = (): OrderBillTarget => ({
     id: displayed.id,
     username: displayed.customer.username ?? "",
@@ -475,7 +383,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
     paid: meta?.paid_amount ?? 0,
     restoreTo: meta?.status_before_cancel ? getOrderStatusDisplay({ ...displayed, status: meta.status_before_cancel }).text : undefined,
   });
-  const itemDiscount = items.reduce((s, i) => s + Number(i.discount || 0), 0);
+  const itemDiscount = items.reduce((s, i) => s + Number(i.discount || 0), 0);   // WooCommerce coupons; Edit Bill discounts come in the bill's note
   const billLabel = (n: 1 | 2) => displayed.is_rts ? "Bill" : n === 1 ? "Bill 1 · บิลจีน" : "Bill 2 · บิลไทย";
   const lightboxImg = lightbox ? (lightbox.product.image?.large ?? lightbox.product.image?.full ?? lightbox.product.image?.medium ?? lightbox.product.image?.thumbnail ?? null) : null;
 
@@ -518,6 +426,13 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
           </button>
         </div>
 
+        {editing && detail && meta?.edit?.mode ? (
+          <OrderBillEditor
+            order={detail}
+            onCancel={() => setEditing(false)}
+            onSaved={fresh => { setDetail(fresh); setEditing(false); onEditSaved?.(fresh); }}
+          />
+        ) : <>
         {/* Body */}
         <div className="custom-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">
           <Section title="CUSTOMER">
@@ -571,116 +486,8 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
             </div>
           </Section>
 
-          <Section
-            title="ORDER ITEMS"
-            action={detail && editable && !editItemsMode && (
-              <button type="button" onClick={startEditItems} className={EDIT_ICON_BTN} aria-label="แก้ไขรายการสินค้า" title="แก้ไขรายการสินค้า">
-                <PencilIcon className="size-4" />
-              </button>
-            )}
-          >
-            {editItemsMode ? (
-              <div className="space-y-3">
-                <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-700">
-                  <table className="w-full text-sm">
-                    <thead className="bg-gray-50 dark:bg-gray-800">
-                      <tr>
-                        <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">สินค้า</th>
-                        <th className="w-20 px-3 py-2 text-center text-xs font-medium text-gray-500 dark:text-gray-400">จำนวน</th>
-                        <th className="w-28 px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">ราคา/ชิ้น</th>
-                        <th className="w-24 px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">รวม</th>
-                        <th className="w-10" />
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-                      {editItems.map((item, i) => (
-                        <tr key={i} className="bg-white dark:bg-gray-900">
-                          <td className="px-3 py-2 text-xs text-gray-800 dark:text-white/90">{item.name}</td>
-                          <td className="px-3 py-2">
-                            <input
-                              type="number"
-                              min={1}
-                              aria-label={`จำนวน ${item.name}`}
-                              value={item.quantity}
-                              onChange={e => setEditItems(prev => prev.map((x, j) => j === i ? { ...x, quantity: Math.max(1, Number(e.target.value)) } : x))}
-                              className="h-10 w-full rounded border border-gray-200 bg-white text-center text-xs text-gray-900 outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                            />
-                          </td>
-                          <td className="px-3 py-2">
-                            <input
-                              type="number"
-                              min={0}
-                              step={0.01}
-                              aria-label={`ราคาต่อชิ้น ${item.name}`}
-                              value={item.unit_price}
-                              onChange={e => setEditItems(prev => prev.map((x, j) => j === i ? { ...x, unit_price: Number(e.target.value) } : x))}
-                              className="h-10 w-full rounded border border-gray-200 bg-white px-2 text-right text-xs text-gray-900 outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                            />
-                          </td>
-                          <td className="px-3 py-2 text-right text-xs font-medium text-gray-800 dark:text-white/90">
-                            ฿{(item.quantity * item.unit_price).toLocaleString()}
-                          </td>
-                          <td className="px-1 py-2 text-center">
-                            <button
-                              type="button"
-                              onClick={() => setEditItems(prev => prev.filter((_, j) => j !== i))}
-                              className="flex size-10 items-center justify-center text-base leading-none text-gray-400 transition hover:text-red-500 dark:text-gray-600 dark:hover:text-red-400"
-                              aria-label={`ลบ ${item.name}`}
-                              title="ลบรายการ"
-                            >
-                              ×
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                      {/* Add row */}
-                      <tr className="bg-gray-50 dark:bg-gray-800/50">
-                        <td className="px-3 py-2">
-                          <input
-                            type="text"
-                            placeholder="ชื่อสินค้าใหม่"
-                            value={newItemRow.name}
-                            onChange={e => setNewItemRow(r => ({ ...r, name: e.target.value }))}
-                            className="h-10 w-full rounded border border-gray-200 bg-white px-2 text-xs text-gray-900 outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                          />
-                        </td>
-                        <td className="px-3 py-2">
-                          <input
-                            type="number"
-                            min={1}
-                            aria-label="จำนวน สินค้าใหม่"
-                            value={newItemRow.quantity}
-                            onChange={e => setNewItemRow(r => ({ ...r, quantity: Math.max(1, Number(e.target.value)) }))}
-                            className="h-10 w-full rounded border border-gray-200 bg-white text-center text-xs text-gray-900 outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                          />
-                        </td>
-                        <td className="px-3 py-2">
-                          <input
-                            type="number"
-                            min={0}
-                            step={0.01}
-                            aria-label="ราคาต่อชิ้น สินค้าใหม่"
-                            value={newItemRow.unit_price}
-                            onChange={e => setNewItemRow(r => ({ ...r, unit_price: Number(e.target.value) }))}
-                            className="h-10 w-full rounded border border-gray-200 bg-white px-2 text-right text-xs text-gray-900 outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                          />
-                        </td>
-                        <td className="px-3 py-2 text-right text-xs text-gray-400">
-                          {newItemRow.name.trim() ? `฿${(newItemRow.quantity * newItemRow.unit_price).toLocaleString()}` : "—"}
-                        </td>
-                        <td />
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-                <p className="text-right text-sm font-semibold text-gray-800 dark:text-white">ยอดรวมใหม่: ฿{editItemsTotal().toLocaleString()}</p>
-                <div className="flex flex-wrap items-center justify-end gap-3">
-                  {saveItemsError && <p className="w-full text-sm text-error-600 sm:w-auto">{saveItemsError}</p>}
-                  <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => setEditItemsMode(false)} disabled={savingItems}>ยกเลิก</Button>
-                  <Button size="sm" className="flex-1 sm:flex-none" onClick={handleSaveItems} disabled={savingItems}>{savingItems ? "กำลังบันทึก…" : "บันทึก"}</Button>
-                </div>
-              </div>
-            ) : !detail ? loadingOrError : items.length === 0 ? (
+          <Section title="ORDER ITEMS">
+            {!detail ? loadingOrError : items.length === 0 ? (
               <p className="text-sm text-gray-400 dark:text-gray-500">ไม่มีรายการสินค้า</p>
             ) : (
               <ul className="divide-y divide-gray-100 rounded-xl border border-gray-200 dark:divide-gray-800 dark:border-gray-700">
@@ -720,7 +527,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
                     const st = BILL_STATE[b.state];
                     const slip = b.n === 1 ? slip1 : slip2;
                     const raw = (b.n === 1 ? displayed.bill1 : displayed.bill2).status;
-                    const note = b.n === 1 && itemDiscount > 0 ? ` · ส่วนลด ${baht(itemDiscount)}` : "";
+                    const note = [b.n === 1 && itemDiscount > 0 ? `ส่วนลด ${baht(itemDiscount)}` : "", b.note].filter(Boolean).map(t => ` · ${t}`).join("");
                     return (
                       <li key={b.n} data-bill={b.n} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
                         <div className="min-w-0 flex-1">
@@ -746,97 +553,10 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
 
                 {!displayed.is_rts && (
                   <div className="space-y-3">
-                    <button type="button" onClick={() => { setShowBill2(v => !v); setEditBill2Mode(false); }} aria-expanded={showBill2} className="h-10 text-sm text-brand-500 hover:text-brand-600">
+                    <button type="button" onClick={() => setShowBill2(v => !v)} aria-expanded={showBill2} className="h-10 text-sm text-brand-500 hover:text-brand-600">
                       {showBill2 ? "ซ่อนรายละเอียด Bill 2 ▴" : "รายละเอียด Bill 2 ▾"}
                     </button>
-                    {showBill2 && (editBill2Mode ? (
-                      <div className="space-y-3">
-                        <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white dark:border-white/[0.05] dark:bg-white/[0.03]">
-                          <table className="w-full">
-                            <thead className="border-b border-gray-100 dark:border-white/[0.05]">
-                              <tr>
-                                <th className="px-3 py-3 text-left text-theme-xs font-medium text-gray-500 dark:text-gray-400">Product</th>
-                                <th className="px-3 py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">Qty</th>
-                                <th className="w-24 px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">Unit Price</th>
-                                <th className="w-24 px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">China</th>
-                                <th className="w-24 px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">Local</th>
-                                <th className="w-24 px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">Import Fee</th>
-                                <th className="px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">Total</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-100 dark:divide-white/[0.05]">
-                              {editBill2Items.map((row, i) => (
-                                <tr key={row.itemId}>
-                                  <td className="px-3 py-3 text-theme-sm text-gray-800 dark:text-white/90">{row.name}</td>
-                                  <td className="px-3 py-3 text-center text-theme-sm text-gray-500 dark:text-gray-400">{row.quantity}</td>
-                                  {(["unitPrice", "cs"] as const).map(k => (
-                                    <td key={k} className="px-3 py-2">
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        step={0.01}
-                                        aria-label={`${k === "unitPrice" ? "Unit Price" : "China"} ${row.name}`}
-                                        value={row[k]}
-                                        onChange={e => setEditBill2Items(prev => prev.map((x, j) => j === i ? { ...x, [k]: Number(e.target.value) } : x))}
-                                        className="h-10 w-full rounded border border-gray-200 bg-white px-2 text-right text-xs text-gray-900 outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                                      />
-                                    </td>
-                                  ))}
-                                  <td className="px-3 py-2 text-right text-xs text-gray-300 dark:text-gray-700">—</td>
-                                  <td className="px-3 py-2">
-                                    <input
-                                      type="number"
-                                      min={0}
-                                      step={0.01}
-                                      aria-label={`Import Fee ${row.name}`}
-                                      value={row.fee}
-                                      onChange={e => setEditBill2Items(prev => prev.map((x, j) => j === i ? { ...x, fee: Number(e.target.value) } : x))}
-                                      className="h-10 w-full rounded border border-gray-200 bg-white px-2 text-right text-xs text-gray-900 outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                                    />
-                                  </td>
-                                  <td className="px-3 py-2 text-right text-xs font-medium text-gray-800 dark:text-white/90">
-                                    ฿{(row.unitPrice + row.cs + row.fee).toLocaleString()}
-                                  </td>
-                                </tr>
-                              ))}
-                              <tr className="border-t border-gray-100 bg-gray-50 dark:border-white/[0.05] dark:bg-white/[0.02]">
-                                <td colSpan={2} className="px-3 py-2 text-theme-xs font-medium text-gray-500 dark:text-gray-400">Total</td>
-                                <td className="px-3 py-2 text-right text-xs text-gray-300 dark:text-gray-700">—</td>
-                                <td className="px-3 py-2 text-right text-xs text-gray-300 dark:text-gray-700">—</td>
-                                <td className="px-3 py-2">
-                                  <input
-                                    type="number"
-                                    min={0}
-                                    step={0.01}
-                                    aria-label="Local Shipping"
-                                    value={editBill2LocalShipping}
-                                    onChange={e => setEditBill2LocalShipping(Number(e.target.value))}
-                                    className="h-10 w-full rounded border border-gray-200 bg-white px-2 text-right text-xs text-gray-900 outline-none focus:ring-1 focus:ring-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                                  />
-                                </td>
-                                <td className="px-3 py-2 text-right text-xs text-gray-300 dark:text-gray-700">—</td>
-                                <td className="px-3 py-2 text-right text-xs font-medium text-gray-800 dark:text-white/90">
-                                  ฿{editBill2Total().toLocaleString()}
-                                </td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
-                        <p className="text-right text-sm font-semibold text-gray-800 dark:text-white">New total: ฿{editBill2Total().toLocaleString()}</p>
-                        <div className="flex flex-wrap items-center justify-end gap-3">
-                          {saveBill2Error && <p className="w-full text-sm text-error-600 sm:w-auto">{saveBill2Error}</p>}
-                          <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => setEditBill2Mode(false)} disabled={savingBill2}>ยกเลิก</Button>
-                          <Button size="sm" className="flex-1 sm:flex-none" onClick={handleSaveBill2} disabled={savingBill2}>{savingBill2 ? "กำลังบันทึก…" : "บันทึก"}</Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="space-y-3">
-                        <Bill2ItemsTable items={items} bill2={displayed.bill2} />
-                        {editable && (
-                          <Button variant="outline" size="sm" startIcon={<PencilIcon className="size-4" />} onClick={startEditBill2}>แก้ไข Bill 2</Button>
-                        )}
-                      </div>
-                    ))}
+                    {showBill2 && <Bill2ItemsTable items={items} bill2={displayed.bill2} />}
                   </div>
                 )}
 
@@ -885,8 +605,15 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
             {onInvoice && <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => onInvoice(displayed)}>Invoice</Button>}
             {onUpdateStatus && <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => onUpdateStatus(displayed)}>Status</Button>}
             {onPack && packable && <Button size="sm" className="flex-1 sm:flex-none" onClick={() => onPack(displayed)}>Pack</Button>}
+            {canEditFlow && meta && (
+              <span className="flex flex-1 flex-col items-stretch gap-1 sm:flex-none">
+                <Button size="sm" variant={meta.can_edit ? "primary" : "outline"} disabled={!meta.can_edit} onClick={() => setEditing(true)} aria-describedby={meta.can_edit ? undefined : "order-edit-why"}>✎ Edit</Button>
+                {!meta.can_edit && meta.edit_block_reason && <span id="order-edit-why" className="text-theme-xs text-gray-500 dark:text-gray-400">{meta.edit_block_reason}</span>}
+              </span>
+            )}
           </div>
         )}
+        </>}
       </aside>
 
       {lightbox && createPortal(
