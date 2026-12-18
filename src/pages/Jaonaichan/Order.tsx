@@ -178,12 +178,14 @@ export default function Order() {
   // ยกเลิกบิล / ↺ กู้คืนบิล (business-rules §5): one confirm dialog for the drawer and the table's "↺ กู้คืน" link
   const [billAction, setBillAction] = useState<{ action: OrderBillAction; target: OrderBillTarget } | null>(null);
   const [drawerReload, setDrawerReload] = useState(0);
+  const [editOnOpen, setEditOnOpen] = useState(false);   // the row's ⋯ "✎ Edit Bill" opens the drawer in edit mode
   const restoreFromRow = (o: OrderListRowIF) => setBillAction({ action: "restore", target: {
     id: o.id, username: o.customer.username ?? "", type: typeLabel(o.is_rts, o.list.round), total: o.list.total_amount, paid: o.list.paid_amount,
     restoreTo: o.list.status_before_cancel ? getOrderStatusDisplay({ ...statusInput(o), status: o.list.status_before_cancel }).text : undefined,
   } });
   const billDone = (action: OrderBillAction, id: number) => {
     reload();                               // row, tab counts
+    setEditOnOpen(false);                   // a reload after cancel / restore must not reopen edit mode
     setDrawerReload(n => n + 1);            // the drawer, when it is open
     setToast(`${action === "cancel" ? "ยกเลิกบิล" : "กู้คืนบิล"} ${formatOrderNo(id)} แล้ว`);
   };
@@ -399,11 +401,12 @@ export default function Order() {
                   selected={selected}
                   onToggle={toggle}
                   onToggleAll={checked => setSelected(checked ? new Set(rows.map(r => r.id)) : new Set())}
-                  onView={handleViewMore}
+                  onView={o => { setEditOnOpen(false); handleViewMore(o); }}
                   onInvoice={o => navigate(`/jaonaichan/invoice/${o.id}`)}
                   onUpdateStatus={o => handleOpenUpdateStatus([o])}
                   onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
                   onRestore={restoreFromRow}
+                  onEditBill={o => { setEditOnOpen(true); handleViewMore(o); }}
                 />
               </div>
             )}
@@ -821,13 +824,15 @@ export default function Order() {
       <OrderDetails
         order={viewOrder}
         isOpen={isDetailsOpen}
-        onClose={closeDetails}
+        onClose={() => { setEditOnOpen(false); closeDetails(); }}
         onInvoice={o => navigate(`/jaonaichan/invoice/${o.id}`)}
         onUpdateStatus={o => handleOpenUpdateStatus([o])}
         onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
         onCancelBill={target => setBillAction({ action: "cancel", target })}
         onRestoreBill={target => setBillAction({ action: "restore", target })}
         reloadKey={drawerReload}
+        editOnOpen={editOnOpen}
+        onEditSaved={o => { setEditOnOpen(false); reload(); setToast(`แก้ไขบิล ${formatOrderNo(o.id)} แล้ว`); }}
       />
       <OrderBillDialog
         action={billAction?.action ?? null}

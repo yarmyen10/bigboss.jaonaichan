@@ -133,13 +133,6 @@ export interface OrderItem {
     product: OrderItemProduct
 }
 
-export interface OrderItemEdit {
-    item_id?: number
-    name?: string
-    quantity: number
-    unit_price: number
-}
-
 // =============================================================================
 // Order  (แกนหลัก — ตรงกับ format_order())
 // =============================================================================
@@ -200,6 +193,9 @@ export interface OrderListMeta {
     cancelled_at: string | null
     can_restore: boolean          // the "↺ กู้คืน" link next to a Cancelled status
     status_before_cancel: string | null // raw status a restore goes back to (only when can_restore)
+    can_edit: boolean             // Edit Bill (business-rules §5A), decided by the server (POST /orders/{id}/edit-bill checks again)
+    edit_block_reason: string | null // why not, for the disabled "✎ Edit Bill"
+    edited: boolean               // the "✎ แก้ไขแล้ว" badge
 }
 
 export interface OrderListRow extends Order {
@@ -243,7 +239,7 @@ export interface OrderDetailMeta {
     round: string | null
     cancelled_at: string | null
     customer_sees: string         // the status name on the customer's own order page
-    bills: { n: 1 | 2; state: OrderBillState; amount: number; paid_at: string | null }[]
+    bills: { n: 1 | 2; state: OrderBillState; amount: number; paid_at: string | null; note: string }[] // note: "ส่วนลด ฿26 (10%)" / "ปรับยอด −฿5 · …"
     total_amount: number
     paid_amount: number
     outstanding: number
@@ -252,6 +248,66 @@ export interface OrderDetailMeta {
     can_cancel: boolean           // business-rules §5, decided by the server (POST /orders/{id}/cancel checks again)
     can_restore: boolean          // cancelled from this page, so the status before it is known
     status_before_cancel: string | null
+    can_edit: boolean
+    edit_block_reason: string | null
+    edited: boolean
+    edit: OrderEditState
+}
+
+// =============================================================================
+// Edit Bill (business-rules §5A) — GET /orders/{id} detail.edit · POST /orders/{id}/edit-bill · GET /orders/{id}/edit-products
+// =============================================================================
+
+export type OrderDiscountType = 'baht' | 'percent'
+
+export interface OrderAdjustment {
+    amount: number                // + adds to the bill, − takes off
+    reason: string
+}
+
+/** What the drawer's edit mode starts from. mode null = not editable (detail.edit_block_reason says why). */
+export interface OrderEditState {
+    mode: 'items' | 'bill2' | null // items = Bill 1 / RTS bill (products, discount, shipping, adjustment) · bill2 = adjustment only
+    version: string               // sent back on save; a changed order answers 409
+    bill: 'Bill 1' | 'Bill 2'
+    total?: number                // the bill as it is now
+    goods?: number
+    discount?: { type: OrderDiscountType; value: number; note: string; amount: number }
+    shipping?: number | null      // RTS only; null = the bill has no shipping field (pre-order Bill 1)
+    adjustment?: OrderAdjustment
+    other_fees?: number           // fee lines not made by Edit Bill, kept as they are
+    stock_reduced?: boolean       // the order's stock was already taken: its own qty counts as available
+    reduced?: Record<string, number> // item id → qty already taken from stock
+    rts_shipping?: { cost: number; free_min: number } | null // the RTS shipping rule (free-shipping hint)
+    bill2_base?: number           // bill2: the Unit Prices amount, before the adjustment
+}
+
+export interface OrderEditItem {
+    item_id?: number              // a row already on the order
+    product_id?: number           // a row added now
+    qty: number
+    unit_price: number
+}
+
+export interface OrderEditRequest {
+    version: string
+    dry_run?: boolean
+    items?: OrderEditItem[]       // the whole new list
+    discount?: { type: OrderDiscountType; value: number; note?: string }
+    shipping?: number
+    adjustment?: OrderAdjustment
+}
+
+export type OrderEditFailure = { success: false; code: string; message: string } // 400 refused input · 409 not editable / stale
+export type OrderEditDryRun = { success: true; bill: string; old_total: number; new_total: number; changes: string[] }
+export type OrderEditSaved = OrderDetailResponse & { changes: string[] }
+
+export interface OrderEditProduct {
+    product_id: number
+    name: string
+    price: number
+    stock: number | null          // null = stock not managed
+    image: string | null
 }
 
 /** POST /orders/{id}/restore: an item that went short of stock (the bill is restored anyway) */

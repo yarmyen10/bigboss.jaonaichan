@@ -1,5 +1,5 @@
 import { apiFetch, apiRequest } from "../api/client";
-import { OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderExportResponse, OrderItemEdit, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
+import { OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderEditDryRun, OrderEditFailure, OrderEditProduct, OrderEditRequest, OrderEditSaved, OrderExportResponse, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
 import type { DashboardStats } from '../interfaces/dashboard.jaonaichan';
 import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../interfaces/profile.jaonaichan";
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
@@ -165,35 +165,21 @@ export async function patchBill2(
     });
 }
 
-export async function patchBill1(
-    orderId: number,
-    amount?: number,
-    status?: string,
-    paidAt?: string,
-): Promise<PatchBillResponse> {
-    return apiRequest(`/jaonaichan/v1/orders/${orderId}/bill/1`, {
-        method: "PATCH",
-        body: JSON.stringify({
-            ...(amount !== undefined && { amount }),
-            ...(status && { status }),
-            ...(paidAt && { paid_at: paidAt }),
-        }),
-    });
-}
-
-export async function patchOrderItems(
-    orderId: number,
-    items: OrderItemEdit[],
-): Promise<{ success: true; data: OrderDetailResponse }> {
-    return apiRequest(`/jaonaichan/v1/orders/${orderId}/items`, {
-        method: "PATCH",
-        body: JSON.stringify({ items }),
-    });
-}
-
 /** Cancel / restore a bill (business-rules §5). The server checks the status; a refusal comes back as { success: false, message }. */
 export async function postOrderBillAction(orderId: number, action: "cancel" | "restore"): Promise<OrderBillActionResponse> {
     return apiRequest(`/jaonaichan/v1/orders/${orderId}/${action}`, { method: "POST" });
+}
+
+/** Edit Bill (business-rules §5A). dry_run → what would change; else the saved order. A refusal is { success: false, code, message } (400 / 409). */
+export async function postOrderEditBill(orderId: number, body: OrderEditRequest & { dry_run: true }): Promise<OrderEditDryRun | OrderEditFailure>;
+export async function postOrderEditBill(orderId: number, body: OrderEditRequest): Promise<OrderEditSaved | OrderEditFailure>;
+export async function postOrderEditBill(orderId: number, body: OrderEditRequest): Promise<OrderEditDryRun | OrderEditSaved | OrderEditFailure> {
+    return apiRequest(`/jaonaichan/v1/orders/${orderId}/edit-bill`, { method: "POST", body: JSON.stringify(body) });
+}
+
+/** Products the edit may add: RTS = RTS products with stock left · pre-order = the order's round */
+export async function getOrderEditProducts(orderId: number): Promise<{ products: OrderEditProduct[] }> {
+    return apiRequest(`/jaonaichan/v1/orders/${orderId}/edit-products`);
 }
 
 export async function patchOrderStatus(orderId: number, status: string): Promise<unknown> {

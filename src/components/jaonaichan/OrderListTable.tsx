@@ -9,6 +9,7 @@ import { DropdownItem } from "../ui/dropdown/DropdownItem";
 import Checkbox from "../form/input/Checkbox";
 import { BoxCubeIcon, MoreDotIcon } from "../../icons";
 import OrderStatusBadge from "./OrderStatusBadge";
+import Badge from "../ui/badge/Badge";
 
 const PACK_READY = new Set(["paid-2", "paid-1"]);
 const PACKED_STATUSES = new Set(["packed", "wait-tracking", "tracked", "wait-shipping", "shipped"]);
@@ -81,10 +82,11 @@ interface Props {
   onUpdateStatus: (o: OrderListRow) => void;
   onPack: (o: OrderListRow) => void;
   onRestore: (o: OrderListRow) => void;
+  onEditBill: (o: OrderListRow) => void;   // ✎ Edit Bill (business-rules §5A): the drawer opens in edit mode
 }
 
 // The Order Management table (card #66). Wider than a phone: the box around it scrolls sideways, the page does not.
-export default function OrderListTable({ rows, sort, onSort, selected, onToggle, onToggleAll, onView, onInvoice, onUpdateStatus, onPack, onRestore }: Props) {
+export default function OrderListTable({ rows, sort, onSort, selected, onToggle, onToggleAll, onView, onInvoice, onUpdateStatus, onPack, onRestore, onEditBill }: Props) {
   const [menu, setMenu] = useState<{ row: OrderListRow; anchor: HTMLElement; top: number; right: number } | null>(null);
   const place = (anchor: HTMLElement) => { const r = anchor.getBoundingClientRect(); return { top: r.bottom, right: window.innerWidth - r.right }; };
 
@@ -149,12 +151,11 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
                   <span title={o.customer.name || undefined}>{o.customer.username || "—"}</span>
                 </TableCell>
                 <TableCell className={TD}>
-                  {o.list.can_restore ? (
-                    <span className="flex items-center gap-2">
-                      <OrderStatusBadge order={statusInput(o)} />
-                      <button type="button" onClick={e => { e.stopPropagation(); onRestore(o); }} aria-label={`กู้คืน ${no}`} className="h-10 text-theme-xs text-brand-500 hover:text-brand-600">↺ กู้คืน</button>
-                    </span>
-                  ) : <OrderStatusBadge order={statusInput(o)} />}
+                  <span className="flex items-center gap-2">
+                    <OrderStatusBadge order={statusInput(o)} />
+                    {o.list.can_restore && <button type="button" onClick={e => { e.stopPropagation(); onRestore(o); }} aria-label={`กู้คืน ${no}`} className="h-10 text-theme-xs text-brand-500 hover:text-brand-600">↺ กู้คืน</button>}
+                    {o.list.edited && <span data-edited title="แอดมินแก้ไขบิล"><Badge size="sm" color="info">✎ แก้ไขแล้ว</Badge></span>}
+                  </span>
                 </TableCell>
                 <TableCell className={`${TD} text-end`}>
                   <span className="font-semibold text-gray-800 dark:text-white/90">฿{o.list.total_amount.toLocaleString()}</span>
@@ -182,7 +183,7 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
 
       {menu && createPortal(
         <div style={{ position: "fixed", top: menu.top, right: menu.right, zIndex: 9999 }} role="menu">
-          <Dropdown isOpen onClose={() => setMenu(null)} className="w-44 p-2">
+          <Dropdown isOpen onClose={() => setMenu(null)} className="w-56 p-2">
             {[
               { label: "View Order", run: onView },
               { label: "Invoice", run: onInvoice },
@@ -196,6 +197,19 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
                 {item.label}
               </DropdownItem>
             ))}
+            {menu.row.list.can_edit ? (
+              <DropdownItem
+                onItemClick={() => { setMenu(null); onEditBill(menu.row); }}
+                className="flex w-full rounded-lg font-normal text-left text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
+              >
+                ✎ Edit Bill
+              </DropdownItem>
+            ) : (
+              <button type="button" disabled aria-describedby="row-edit-why" className="flex w-full flex-col rounded-lg px-4 py-2 text-left text-sm text-gray-400 dark:text-gray-500">
+                ✎ Edit Bill
+                <span id="row-edit-why" className="text-theme-xs">{menu.row.list.edit_block_reason}</span>
+              </button>
+            )}
             {packable(menu.row) && (
               <DropdownItem
                 onItemClick={() => { setMenu(null); onPack(menu.row); }}
