@@ -804,6 +804,9 @@ export default function Order() {
         order={viewOrder}
         isOpen={isDetailsOpen}
         onClose={closeDetails}
+        onInvoice={o => navigate(`/jaonaichan/invoice/${o.id}`)}
+        onUpdateStatus={o => handleOpenUpdateStatus([o])}
+        onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
       />
       <AlertModal
         isOpen={isAlertOpen}
