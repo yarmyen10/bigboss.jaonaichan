@@ -198,6 +198,8 @@ export interface OrderListMeta {
     bill2_status: string          // raw _bill2_status ('' = bill 2 not started)
     paid_at: string | null        // latest bill paid date
     cancelled_at: string | null
+    can_restore: boolean          // the "↺ กู้คืน" link next to a Cancelled status
+    status_before_cancel: string | null // raw status a restore goes back to (only when can_restore)
 }
 
 export interface OrderListRow extends Order {
@@ -247,7 +249,22 @@ export interface OrderDetailMeta {
     outstanding: number
     box: { kind: OrderSummaryBoxKind; amount: number | null }
     history: OrderHistoryEntry[]  // newest first
+    can_cancel: boolean           // business-rules §5, decided by the server (POST /orders/{id}/cancel checks again)
+    can_restore: boolean          // cancelled from this page, so the status before it is known
+    status_before_cancel: string | null
 }
+
+/** POST /orders/{id}/restore: an item that went short of stock (the bill is restored anyway) */
+export interface OrderStockWarning {
+    name: string
+    needed: number
+    available: number
+}
+
+/** POST /orders/{id}/cancel | /restore → the GET /orders/{id} shape + warnings; a refusal is { success: false, message } (HTTP 409) */
+export type OrderBillActionResponse =
+    | (OrderDetailResponse & { warnings: OrderStockWarning[] })
+    | { success: false; message: string }
 
 export type OrderDetailResponse = Required<Order> & { detail?: OrderDetailMeta } // items เสมอ · detail only from GET /orders/{id}
 

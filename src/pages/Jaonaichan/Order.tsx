@@ -3,12 +3,15 @@ import { useNavigate, useSearchParams } from "react-router";
 import PageHeader from "../../components/common/PageHeader";
 import PageMeta from "../../components/common/PageMeta";
 import DataTableOne, { ColumnDef } from "../../components/tables/DataTable/DataTableOne";
-import { Order as OrderIF, OrderItemProduct, OrderTab } from "../../interfaces/order.jaonaichan"
+import { Order as OrderIF, OrderItemProduct, OrderListRow as OrderListRowIF, OrderTab } from "../../interfaces/order.jaonaichan"
 import Badge from "../../components/ui/badge/Badge";
 import { getOrder } from "../../services/jaonaichan";
 import { STATUS_MANAGE_ACTIONS } from "../../config/manageOrders.jaonaichan";
 import { STATUS_DISPLAY_GROUPS, STATUS_FILTER_OPTIONS, updateStatusGroups } from "../../config/orderStatus.jaonaichan";
-import OrderListTable from "../../components/jaonaichan/OrderListTable";
+import OrderListTable, { statusInput, typeLabel } from "../../components/jaonaichan/OrderListTable";
+import OrderBillDialog, { OrderBillAction, OrderBillTarget } from "../../components/jaonaichan/OrderBillDialog";
+import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
+import { formatOrderNo } from "../../utils/orderNo";
 import DateField from "../../components/jaonaichan/DateField";
 import SmartSearchInput from "../../components/jaonaichan/SmartSearchInput";
 import { BoxIcon, DownloadIcon, PencilIcon, TrashBinIcon } from "../../icons";
@@ -171,6 +174,19 @@ export default function Order() {
   useEffect(() => { setSelected(new Set()); }, [rows]);
 
   const handleSaved = useCallback(() => { reload(); }, [reload]);
+
+  // ยกเลิกบิล / ↺ กู้คืนบิล (business-rules §5): one confirm dialog for the drawer and the table's "↺ กู้คืน" link
+  const [billAction, setBillAction] = useState<{ action: OrderBillAction; target: OrderBillTarget } | null>(null);
+  const [drawerReload, setDrawerReload] = useState(0);
+  const restoreFromRow = (o: OrderListRowIF) => setBillAction({ action: "restore", target: {
+    id: o.id, username: o.customer.username ?? "", type: typeLabel(o.is_rts, o.list.round), total: o.list.total_amount, paid: o.list.paid_amount,
+    restoreTo: o.list.status_before_cancel ? getOrderStatusDisplay({ ...statusInput(o), status: o.list.status_before_cancel }).text : undefined,
+  } });
+  const billDone = (action: OrderBillAction, id: number) => {
+    reload();                               // row, tab counts
+    setDrawerReload(n => n + 1);            // the drawer, when it is open
+    setToast(`${action === "cancel" ? "ยกเลิกบิล" : "กู้คืนบิล"} ${formatOrderNo(id)} แล้ว`);
+  };
 
   const {
     viewOrder,
@@ -387,6 +403,7 @@ export default function Order() {
                   onInvoice={o => navigate(`/jaonaichan/invoice/${o.id}`)}
                   onUpdateStatus={o => handleOpenUpdateStatus([o])}
                   onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
+                  onRestore={restoreFromRow}
                 />
               </div>
             )}
@@ -416,7 +433,8 @@ export default function Order() {
         )}
       </section>
 
-      {toast && <Toast message={toast} onHide={() => setToast("")} />}
+      {/* above the order drawer (z-99999), so a cancel / restore made in the drawer is confirmed where the admin is looking */}
+      {toast && <div className="relative z-100000"><Toast message={toast} onHide={() => setToast("")} /></div>}
       <AlertModal isOpen={exportFailed} onClose={() => setExportFailed(false)} variant="error" message="ส่งออกไม่สำเร็จ กรุณาลองใหม่" />
 
       {/* Modal Manage Orders */}
@@ -807,6 +825,15 @@ export default function Order() {
         onInvoice={o => navigate(`/jaonaichan/invoice/${o.id}`)}
         onUpdateStatus={o => handleOpenUpdateStatus([o])}
         onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
+        onCancelBill={target => setBillAction({ action: "cancel", target })}
+        onRestoreBill={target => setBillAction({ action: "restore", target })}
+        reloadKey={drawerReload}
+      />
+      <OrderBillDialog
+        action={billAction?.action ?? null}
+        target={billAction?.target ?? null}
+        onClose={() => setBillAction(null)}
+        onDone={(action, order) => billDone(action, order.id)}
       />
       <AlertModal
         isOpen={isAlertOpen}

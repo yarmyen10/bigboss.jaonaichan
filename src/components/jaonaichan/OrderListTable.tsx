@@ -39,13 +39,16 @@ const COLUMNS: { key: OrderSortKey; label: string; end?: boolean }[] = [
   { key: "progress", label: "Progress" },
 ];
 
+/** "RTS" / "Pre-order #26" / "Pre-order" */
+export const typeLabel = (rts: boolean | undefined, round: string | null) => rts ? "RTS" : round ? `Pre-order #${round}` : "Pre-order";
+
 /** ⚡ RTS or Pre-order #<round> — the list row and the order drawer */
 export function TypeChip({ rts, round }: { rts?: boolean; round: string | null }) {
   return rts ? (
     <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-theme-xs font-medium text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-400">⚡ RTS</span>
   ) : (
     <span className="inline-flex items-center rounded-full border border-gray-300 bg-white px-2 py-0.5 text-theme-xs font-medium text-gray-700 dark:border-gray-700 dark:bg-transparent dark:text-gray-300">
-      {round ? `Pre-order #${round}` : "Pre-order"}
+      {typeLabel(rts, round)}
     </span>
   );
 }
@@ -77,10 +80,11 @@ interface Props {
   onInvoice: (o: OrderListRow) => void;
   onUpdateStatus: (o: OrderListRow) => void;
   onPack: (o: OrderListRow) => void;
+  onRestore: (o: OrderListRow) => void;
 }
 
 // The Order Management table (card #66). Wider than a phone: the box around it scrolls sideways, the page does not.
-export default function OrderListTable({ rows, sort, onSort, selected, onToggle, onToggleAll, onView, onInvoice, onUpdateStatus, onPack }: Props) {
+export default function OrderListTable({ rows, sort, onSort, selected, onToggle, onToggleAll, onView, onInvoice, onUpdateStatus, onPack, onRestore }: Props) {
   const [menu, setMenu] = useState<{ row: OrderListRow; anchor: HTMLElement; top: number; right: number } | null>(null);
   const place = (anchor: HTMLElement) => { const r = anchor.getBoundingClientRect(); return { top: r.bottom, right: window.innerWidth - r.right }; };
 
@@ -144,7 +148,14 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
                 <TableCell className={`${TD} font-semibold text-gray-800 dark:text-white/90`}>
                   <span title={o.customer.name || undefined}>{o.customer.username || "—"}</span>
                 </TableCell>
-                <TableCell className={TD}><OrderStatusBadge order={statusInput(o)} /></TableCell>
+                <TableCell className={TD}>
+                  {o.list.can_restore ? (
+                    <span className="flex items-center gap-2">
+                      <OrderStatusBadge order={statusInput(o)} />
+                      <button type="button" onClick={e => { e.stopPropagation(); onRestore(o); }} aria-label={`กู้คืน ${no}`} className="h-10 text-theme-xs text-brand-500 hover:text-brand-600">↺ กู้คืน</button>
+                    </span>
+                  ) : <OrderStatusBadge order={statusInput(o)} />}
+                </TableCell>
                 <TableCell className={`${TD} text-end`}>
                   <span className="font-semibold text-gray-800 dark:text-white/90">฿{o.list.total_amount.toLocaleString()}</span>
                   {owes && <span className="block text-theme-xs text-gray-500 dark:text-gray-400">ค้าง ฿{o.list.outstanding.toLocaleString()}</span>}
