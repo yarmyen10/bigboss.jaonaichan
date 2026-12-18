@@ -30,7 +30,7 @@ interface Props {
   exportDisabled: boolean;
 }
 
-// The Order Management toolbar below md: search + กรอง (funnel icon) + Export on one line; dates and sort (the table's column headers are gone) open in a panel in the page flow.
+// The Order Management toolbar below lg: search + กรอง (funnel icon) + Export on one line; dates and sort (the table's column headers are gone) open in a panel in the page flow.
 export default function OrderMobileToolbar({ search, dateType, setDateType, dateFrom, setDateFrom, dateTo, setDateTo, clearDates, sort, toggleSort, onExport, exportDisabled }: Props) {
   const [open, setOpen] = useState(false);
   const active = (dateFrom || dateTo ? 1 : 0) + (sort.key !== "id" || sort.dir !== "desc" ? 1 : 0);
@@ -46,7 +46,7 @@ export default function OrderMobileToolbar({ search, dateType, setDateType, date
           aria-label={active > 0 ? `กรอง (ใช้อยู่ ${active})` : "กรอง"}
           title="กรอง"
           onClick={() => setOpen(o => !o)}
-          className={`relative inline-flex size-11 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${open || active ? "bg-brand-50 text-brand-500 ring-brand-300 dark:bg-brand-500/10 dark:ring-brand-800" : "bg-white text-gray-700 ring-gray-300 dark:bg-gray-800 dark:text-gray-400 dark:ring-gray-700"}`}
+          className={`relative inline-flex size-10 shrink-0 items-center justify-center rounded-lg ring-1 ring-inset ${open || active ? "bg-brand-50 text-brand-500 ring-brand-300 dark:bg-brand-500/10 dark:ring-brand-800" : "bg-white text-gray-700 ring-gray-300 dark:bg-gray-800 dark:text-gray-400 dark:ring-gray-700"}`}
         >
           <FunnelIcon className="size-5" aria-hidden="true" />
           {active > 0 && <span data-filter-count aria-hidden="true" className="absolute -right-1 -top-1 inline-flex size-5 items-center justify-center rounded-full bg-brand-500 text-theme-xs font-medium text-white">{active}</span>}
@@ -57,7 +57,7 @@ export default function OrderMobileToolbar({ search, dateType, setDateType, date
           title="Export"
           disabled={exportDisabled}
           onClick={onExport}
-          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg bg-white text-gray-700 ring-1 ring-inset ring-gray-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-800 dark:text-gray-400 dark:ring-gray-700"
+          className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-white text-gray-700 ring-1 ring-inset ring-gray-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-800 dark:text-gray-400 dark:ring-gray-700"
         >
           <DownloadIcon className="size-5" aria-hidden="true" />
         </button>

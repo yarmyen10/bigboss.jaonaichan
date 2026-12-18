@@ -10,7 +10,7 @@ interface Props extends OrderRowActions {
   onRestore: (o: OrderListRow) => void;
 }
 
-// The Order Management list below md: one dense bordered row per order instead of the table (which needs sideways scrolling).
+// The Order Management list below lg: one dense bordered row per order instead of the table (which needs sideways scrolling).
 // Tap a row = the same drawer as a table row; the ⋯ menu is the table's menu. No checkboxes here (bulk actions stay on the table).
 export default function OrderListCards({ rows, onRestore, ...actions }: Props) {
   const rowMenu = useOrderRowMenu(actions);
@@ -43,7 +43,7 @@ export default function OrderListCards({ rows, onRestore, ...actions }: Props) {
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   <span className="font-semibold text-gray-800 dark:text-white/90">฿{o.list.total_amount.toLocaleString()}</span>
-                  <OrderRowMenuButton row={o} menu={rowMenu.menu} toggle={rowMenu.toggle} size="size-11" />
+                  <OrderRowMenuButton row={o} menu={rowMenu.menu} toggle={rowMenu.toggle} size="size-10" />
                 </div>
               </div>
               {owes(o) && (
