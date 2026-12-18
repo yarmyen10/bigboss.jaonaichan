@@ -26,6 +26,7 @@ import { ReactComponent as AngleLeftIcon } from "./angle-left.svg?react";
 import { ReactComponent as AngleRightIcon } from "./angle-right.svg?react";
 import { ReactComponent as PencilIcon } from "./pencil.svg?react";
 import { ReactComponent as GearIcon } from "./gear.svg?react";
+import { ReactComponent as FunnelIcon } from "./funnel.svg?react";
 import { ReactComponent as CheckLineIcon } from "./check-line.svg?react";
 import { ReactComponent as CloseLineIcon } from "./close-line.svg?react";
 import { ReactComponent as ChevronDownIcon } from "./chevron-down.svg?react";
@@ -101,6 +102,7 @@ export {
   AngleDownIcon,
   PencilIcon,
   GearIcon,
+  FunnelIcon,
   CheckLineIcon,
   CloseLineIcon,
   ChevronDownIcon,
