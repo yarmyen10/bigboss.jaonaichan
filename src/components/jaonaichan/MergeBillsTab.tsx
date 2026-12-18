@@ -109,7 +109,7 @@ function CustomerOrders({ customer, selected, onToggle, onView, onOpen, wide }: 
             </TableHeader>
             <TableBody>
               {orders.map(o => (
-                <TableRow key={o.id} className={`border-b border-gray-100 last:border-0 dark:border-white/[0.05] ${!o.eligible ? "bg-gray-50 text-gray-500 dark:bg-white/[0.02]" : selected.has(o.id) ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}>
+                <TableRow key={o.id} className={`border-b border-gray-100 last:border-0 dark:border-white/[0.05] ${!o.eligible ? "bg-gray-50 text-gray-500 dark:bg-white/[0.02] dark:text-gray-500" : selected.has(o.id) ? "bg-brand-50 dark:bg-brand-500/10 dark:text-gray-300" : "dark:text-gray-300"}`}>
                   <TableCell className={TD}>
                     <OrderBox o={o} checked={selected.has(o.id)} onChange={() => onToggle(o.id)} />
                   </TableCell>
@@ -237,7 +237,7 @@ export default function MergeBillsTab({ customers, count, isLoading, loadError, 
                 const open = expanded.has(c.username);
                 return (
                   <Fragment key={c.username}>
-                  <TableRow onClick={() => toggleCustomer(c)} className={`cursor-pointer border-b border-gray-100 hover:bg-gray-50 dark:border-white/[0.05] dark:hover:bg-white/[0.02] ${open ? "bg-brand-25 dark:bg-white/[0.02]" : ""}`}>
+                  <TableRow onClick={() => toggleCustomer(c)} className={`cursor-pointer border-b border-gray-100 hover:bg-gray-50 dark:border-white/[0.05] dark:text-gray-300 dark:hover:bg-white/[0.02] ${open ? "bg-brand-25 dark:bg-white/[0.02]" : ""}`}>
                     <TableCell className={TD}>
                       <button type="button" aria-expanded={open} aria-label={`${open ? "ย่อ" : "ขยาย"} ${c.username}`} className="flex size-10 items-center justify-center text-gray-500 dark:text-gray-400"><span aria-hidden="true">{open ? "▾" : "▸"}</span></button>
                     </TableCell>
