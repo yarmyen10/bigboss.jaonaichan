@@ -43,7 +43,7 @@ const OrderBox = ({ o, checked, onChange }: { o: MergeOrderRow; checked: boolean
   : <input type="checkbox" disabled aria-label={`เลือก ${o.no}`} className="size-5 appearance-none rounded-md border border-gray-300 bg-gray-100 dark:border-gray-700 dark:bg-white/5" />;
 
 const ViewLink =({ o, onView, className }: { o: MergeOrderRow; onView: (id: number) => void; className: string }) => (
-  <button type="button" aria-label={`ดู ${o.no}`} onClick={e => { e.stopPropagation(); onView(o.id); }} className={`px-2 text-theme-xs text-brand-500 hover:text-brand-600 ${className}`}>ดู</button>
+  <button type="button" aria-label={`ดู ${o.no}`} onClick={e => { e.stopPropagation(); onView(o.id); }} className={`px-2 text-theme-xs text-brand-500 hover:text-brand-600 dark:text-brand-400 dark:hover:text-brand-300 ${className}`}>ดู</button>
 );
 
 // The "🔗 รวมบิล N ออเดอร์" button of one customer. The preview is asked on every tick change (300 ms after the last one, once 2 orders are ticked)
@@ -109,7 +109,7 @@ function CustomerOrders({ customer, selected, onToggle, onView, onOpen, wide }: 
             </TableHeader>
             <TableBody>
               {orders.map(o => (
-                <TableRow key={o.id} className={`border-b border-gray-100 last:border-0 dark:border-white/[0.05] ${!o.eligible ? "bg-gray-50 text-gray-500 dark:bg-white/[0.02] dark:text-gray-500" : selected.has(o.id) ? "bg-brand-50 dark:bg-brand-500/10 dark:text-gray-300" : "dark:text-gray-300"}`}>
+                <TableRow key={o.id} className={`border-b border-gray-100 last:border-0 dark:border-white/[0.05] ${!o.eligible ? "bg-gray-50 text-gray-500 dark:bg-white/[0.02] dark:text-gray-400" : selected.has(o.id) ? "bg-brand-50 dark:bg-brand-500/10 dark:text-gray-300" : "dark:text-gray-300"}`}>
                   <TableCell className={TD}>
                     <OrderBox o={o} checked={selected.has(o.id)} onChange={() => onToggle(o.id)} />
                   </TableCell>
@@ -134,7 +134,7 @@ function CustomerOrders({ customer, selected, onToggle, onView, onOpen, wide }: 
               key={o.id}
               data-merge-order={o.id}
               onClick={() => o.eligible && onToggle(o.id)}
-              className={`flex items-start gap-1 py-2 pl-1 pr-3 ${!o.eligible ? "bg-gray-50 text-gray-500 dark:bg-white/[0.02]" : `cursor-pointer ${selected.has(o.id) ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}`}
+              className={`flex items-start gap-1 py-2 pl-1 pr-3 ${!o.eligible ? "bg-gray-50 text-gray-500 dark:bg-white/[0.02] dark:text-gray-400" : `cursor-pointer ${selected.has(o.id) ? "bg-brand-50 dark:bg-brand-500/10" : ""}`}`}
             >
               {/* the 40px box is the tap target: a tap on its padding ticks too, a tap on the box itself is the checkbox's own */}
               <div className="flex size-10 shrink-0 items-center justify-center" onClick={e => { e.stopPropagation(); if (e.target === e.currentTarget && o.eligible) onToggle(o.id); }}>

@@ -93,7 +93,7 @@ export default function MergeConfirmDialog({ customer, ids, initial, onClose }: 
                       <li key={i.item_id} data-merge-item={added ? "added" : "main"} className={`flex items-center gap-3 border-l-3 border-t border-t-gray-100 px-3 py-3 first:border-t-0 dark:border-t-white/[0.05] ${added ? "border-l-theme-purple-500 bg-theme-purple-25 dark:bg-theme-purple-500/10" : "border-l-transparent"}`}>
                         <div className="min-w-0 flex-1 text-sm text-gray-800 dark:text-white/90">
                           <p className="break-words">{i.name}</p>
-                          {added && <span className="mt-1 inline-block rounded-md bg-theme-purple-50 px-1.5 text-theme-xs font-medium text-theme-purple-700 dark:bg-theme-purple-500/15 dark:text-theme-purple-500">+ จาก {o.no}</span>}
+                          {added && <span className="mt-1 inline-block rounded-md bg-theme-purple-50 px-1.5 text-theme-xs font-medium text-theme-purple-700 dark:bg-theme-purple-500/15 dark:text-theme-purple-50">+ จาก {o.no}</span>}
                         </div>
                         <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">×{i.qty}</span>
                         <span className="w-20 shrink-0 text-end text-sm font-medium text-gray-800 dark:text-white/90">{baht(i.total)}</span>
