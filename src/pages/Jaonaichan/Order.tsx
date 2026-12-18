@@ -329,7 +329,7 @@ export default function Order() {
       <PageHeader compactOnMobile title="Order Management" description="ออเดอร์ทั้งหมด — ค้นหา กรองวันที่ เรียงลำดับ และส่งออก CSV" />
 
       <section className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-        <div ref={tabsRef} role="tablist" aria-label="Order Management" className="flex gap-4 overflow-x-auto border-b border-gray-200 px-4 dark:border-gray-800 sm:gap-6 sm:px-6">
+        <div ref={tabsRef} role="tablist" aria-label="Order Management" className="flex gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain px-4 shadow-[inset_0_-1px_0_var(--color-gray-200)] dark:shadow-[inset_0_-1px_0_var(--color-gray-800)] sm:gap-6 sm:px-6">
           {[...TABS.map(t => ({ ...t, count: counts[t.value], active: !mergeTab && list.tab === t.value })), { value: "merge", label: "🔗 Merge Bills", count: null, active: mergeTab }].map(t => (
             <button
               key={t.value}
@@ -337,7 +337,7 @@ export default function Order() {
               role="tab"
               aria-selected={t.active}
               onClick={() => { if (t.value === "merge") setMergeTab(true); else { setMergeTab(false); list.setTab(t.value as OrderTab); } }}
-              className={`-mb-px inline-flex items-center gap-2 whitespace-nowrap border-b-2 py-3 text-sm font-medium transition-colors ${t.active ? "border-brand-500 text-brand-500" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"}`}
+              className={`inline-flex items-center gap-2 whitespace-nowrap border-b-2 py-3 text-sm font-medium transition-colors ${t.active ? "border-brand-500 text-brand-500" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"}`}
             >
               {t.label}
               {t.count !== null && <Badge size="sm" color={t.active ? "primary" : "light"}>{t.count}</Badge>}
