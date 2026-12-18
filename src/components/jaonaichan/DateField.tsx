@@ -23,6 +23,7 @@ export default function DateField({ id, value, onChange, label, placeholder = "d
     const fp = flatpickr(inputRef.current, {
       dateFormat: "d/m/Y",
       allowInput: true,
+      disableMobile: true, // on a phone flatpickr would add a native date input beside this one (React puts type="text" back, so both show)
       monthSelectorType: "static",
       onChange: (_dates, str) => onChangeRef.current(str),
     });

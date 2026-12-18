@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import PageHeader from "../../components/common/PageHeader";
 import PageMeta from "../../components/common/PageMeta";
@@ -9,6 +9,8 @@ import { getOrder } from "../../services/jaonaichan";
 import { STATUS_MANAGE_ACTIONS } from "../../config/manageOrders.jaonaichan";
 import { STATUS_DISPLAY_GROUPS, STATUS_FILTER_OPTIONS, updateStatusGroups } from "../../config/orderStatus.jaonaichan";
 import OrderListTable, { statusInput, typeLabel } from "../../components/jaonaichan/OrderListTable";
+import OrderListCards from "../../components/jaonaichan/OrderListCards";
+import OrderMobileToolbar from "../../components/jaonaichan/OrderMobileToolbar";
 import OrderBillDialog, { OrderBillAction, OrderBillTarget } from "../../components/jaonaichan/OrderBillDialog";
 import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
 import { formatOrderNo } from "../../utils/orderNo";
@@ -23,6 +25,7 @@ import { Modal } from "../../components/ui/modal";
 import { AlertModal } from "../../components/ui/modal/AlertModal";
 import Toast from "../../components/ui/toast/Toast";
 import { useModal } from "../../hooks/useModal";
+import { useMinWidth } from "../../hooks/useMinWidth";
 
 import Checkbox from "../../components/form/input/Checkbox";
 import { useSpinner } from "../../hooks/useSpinner";
@@ -165,8 +168,12 @@ export default function Order() {
   const { spinning, withSpinner } = useSpinner(false);
 
   const list = useOrderList();
+  const isMd = useMinWidth(768); // Tailwind md: from here the table + wide toolbar, below it cards + the compact toolbar
+  const tabsRef = useRef<HTMLDivElement>(null);
   const { orders: rows, counts, pagination, reload } = list;
   const [mergeTab, setMergeTab] = useState(false); // card #67 fills this tab later
+  // the tab strip scrolls sideways on a phone: keep the active tab fully in view (on load and when it changes)
+  useEffect(() => { tabsRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ inline: "nearest", block: "nearest" }); }, [list.tab, mergeTab, spinning]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState("");
   const [exporting, setExporting] = useState(false);
@@ -291,6 +298,22 @@ export default function Order() {
     }
   };
 
+  const searchBox = (className: string, placeholder = "ค้นหา Order no. / Member / ชื่อ / เบอร์") => (
+    <SmartSearchInput
+      className={className}
+      placeholder={placeholder}
+      searchType={list.searchType}
+      setSearchType={list.setSearchType}
+      searchValue={list.searchValue}
+      setSearchValue={list.setSearchValue}
+      selectedStatuses={list.selectedStatuses}
+      setSelectedStatuses={list.setSelectedStatuses}
+      statusOptions={STATUS_FILTER_OPTIONS}
+      rtsFilter={list.rtsFilter}
+      setRtsFilter={list.setRtsFilter}
+    />
+  );
+
   const toggle = (id: number) => setSelected(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
   if (spinning) {
@@ -303,10 +326,10 @@ export default function Order() {
         title="Order Management | Jaonaichan Admin"
         description="Order Management: search, filter, sort and export orders"
       />
-      <PageHeader title="Order Management" description="ออเดอร์ทั้งหมด — ค้นหา กรองวันที่ เรียงลำดับ และส่งออก CSV" />
+      <PageHeader compactOnMobile title="Order Management" description="ออเดอร์ทั้งหมด — ค้นหา กรองวันที่ เรียงลำดับ และส่งออก CSV" />
 
       <section className="rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-        <div role="tablist" aria-label="Order Management" className="flex gap-4 overflow-x-auto border-b border-gray-200 px-4 dark:border-gray-800 sm:gap-6 sm:px-6">
+        <div ref={tabsRef} role="tablist" aria-label="Order Management" className="flex gap-4 overflow-x-auto border-b border-gray-200 px-4 dark:border-gray-800 sm:gap-6 sm:px-6">
           {[...TABS.map(t => ({ ...t, count: counts[t.value], active: !mergeTab && list.tab === t.value })), { value: "merge", label: "🔗 Merge Bills", count: null, active: mergeTab }].map(t => (
             <button
               key={t.value}
@@ -329,20 +352,24 @@ export default function Order() {
           </div>
         ) : (
           <>
-            <div className="flex flex-col gap-4 border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6 xl:flex-row xl:items-start">
-              <SmartSearchInput
-                className="w-full xl:flex-1"
-                placeholder="ค้นหา Order no. / Member / ชื่อ / เบอร์"
-                searchType={list.searchType}
-                setSearchType={list.setSearchType}
-                searchValue={list.searchValue}
-                setSearchValue={list.setSearchValue}
-                selectedStatuses={list.selectedStatuses}
-                setSelectedStatuses={list.setSelectedStatuses}
-                statusOptions={STATUS_FILTER_OPTIONS}
-                rtsFilter={list.rtsFilter}
-                setRtsFilter={list.setRtsFilter}
+            {!isMd ? (
+              <OrderMobileToolbar
+                search={searchBox("min-w-0 flex-1", "ค้นหาออเดอร์ / สมาชิก")}
+                dateType={list.dateType}
+                setDateType={list.setDateType}
+                dateFrom={list.dateFrom}
+                setDateFrom={list.setDateFrom}
+                dateTo={list.dateTo}
+                setDateTo={list.setDateTo}
+                clearDates={list.clearDates}
+                sort={list.sort}
+                toggleSort={list.toggleSort}
+                onExport={() => void exportCsv()}
+                exportDisabled={exporting || pagination.total === 0}
               />
+            ) : (
+            <div className="flex flex-col gap-4 border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6 xl:flex-row xl:items-start">
+              {searchBox("w-full xl:flex-1")}
               <div className="grid grid-cols-2 gap-4 sm:flex sm:items-start">
                 <div className="col-span-2 sm:col-auto sm:w-44">
                   <Select
@@ -362,6 +389,7 @@ export default function Order() {
                 Export
               </Button>
             </div>
+            )}
 
             {selected.size > 0 && (
               <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/[0.05] sm:px-6">
@@ -394,20 +422,32 @@ export default function Order() {
               </div>
             ) : (
               <div aria-busy={list.isLoading} className={list.isLoading ? "opacity-60" : ""}>
-                <OrderListTable
-                  rows={rows}
-                  sort={list.sort}
-                  onSort={list.toggleSort}
-                  selected={selected}
-                  onToggle={toggle}
-                  onToggleAll={checked => setSelected(checked ? new Set(rows.map(r => r.id)) : new Set())}
-                  onView={o => { setEditOnOpen(false); handleViewMore(o); }}
-                  onInvoice={o => navigate(`/jaonaichan/invoice/${o.id}`)}
-                  onUpdateStatus={o => handleOpenUpdateStatus([o])}
-                  onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
-                  onRestore={restoreFromRow}
-                  onEditBill={o => { setEditOnOpen(true); handleViewMore(o); }}
-                />
+                {isMd ? (
+                  <OrderListTable
+                    rows={rows}
+                    sort={list.sort}
+                    onSort={list.toggleSort}
+                    selected={selected}
+                    onToggle={toggle}
+                    onToggleAll={checked => setSelected(checked ? new Set(rows.map(r => r.id)) : new Set())}
+                    onView={o => { setEditOnOpen(false); handleViewMore(o); }}
+                    onInvoice={o => navigate(`/jaonaichan/invoice/${o.id}`)}
+                    onUpdateStatus={o => handleOpenUpdateStatus([o])}
+                    onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
+                    onRestore={restoreFromRow}
+                    onEditBill={o => { setEditOnOpen(true); handleViewMore(o); }}
+                  />
+                ) : (
+                  <OrderListCards
+                    rows={rows}
+                    onView={o => { setEditOnOpen(false); handleViewMore(o); }}
+                    onInvoice={o => navigate(`/jaonaichan/invoice/${o.id}`)}
+                    onUpdateStatus={o => handleOpenUpdateStatus([o])}
+                    onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
+                    onRestore={restoreFromRow}
+                    onEditBill={o => { setEditOnOpen(true); handleViewMore(o); }}
+                  />
+                )}
               </div>
             )}
 

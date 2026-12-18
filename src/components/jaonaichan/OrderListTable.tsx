@@ -1,18 +1,11 @@
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import type { OrderListRow, OrderSortDir, OrderSortKey } from "../../interfaces/order.jaonaichan";
 import { getOrderStatusDisplay, STATUS_PROGRESS_COLOR } from "../../config/orderStatus.jaonaichan";
 import { formatOrderNo } from "../../utils/orderNo";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "../ui/table";
-import { Dropdown } from "../ui/dropdown/Dropdown";
-import { DropdownItem } from "../ui/dropdown/DropdownItem";
 import Checkbox from "../form/input/Checkbox";
-import { BoxCubeIcon, MoreDotIcon } from "../../icons";
 import OrderStatusBadge from "./OrderStatusBadge";
 import Badge from "../ui/badge/Badge";
-
-const PACK_READY = new Set(["paid-2", "paid-1"]);
-const PACKED_STATUSES = new Set(["packed", "wait-tracking", "tracked", "wait-shipping", "shipped"]);
+import { OrderRowMenuButton, useOrderRowMenu } from "./OrderRowMenu";
 
 /** The order as getOrderStatusDisplay wants it: the list's raw bill 2 status ('' = not started) decides Draft vs Payment, same as the server's tab. */
 export const statusInput = (o: OrderListRow) => ({
@@ -30,7 +23,7 @@ export const fmtDate = (s: string | null | undefined): string => {
 const TH = "px-3 py-3 text-start text-theme-xs font-medium whitespace-nowrap text-gray-500 dark:text-gray-400";
 const TD = "px-3 py-3 text-theme-sm whitespace-nowrap";
 
-const COLUMNS: { key: OrderSortKey; label: string; end?: boolean }[] = [
+export const COLUMNS: { key: OrderSortKey; label: string; end?: boolean }[] = [
   { key: "id", label: "Order no." },
   { key: "type", label: "Type" },
   { key: "date", label: "Date" },
@@ -39,6 +32,9 @@ const COLUMNS: { key: OrderSortKey; label: string; end?: boolean }[] = [
   { key: "total", label: "Total", end: true },
   { key: "progress", label: "Progress" },
 ];
+
+/** Something was paid and part is still due: the list shows "ค้าง ฿…" (table Total column, phone card line 3). */
+export const owes = (o: OrderListRow) => o.list.paid_amount > 0 && o.list.outstanding > 0;
 
 /** "RTS" / "Pre-order #26" / "Pre-order" */
 export const typeLabel = (rts: boolean | undefined, round: string | null) => rts ? "RTS" : round ? `Pre-order #${round}` : "Pre-order";
@@ -87,21 +83,9 @@ interface Props {
 
 // The Order Management table (card #66). Wider than a phone: the box around it scrolls sideways, the page does not.
 export default function OrderListTable({ rows, sort, onSort, selected, onToggle, onToggleAll, onView, onInvoice, onUpdateStatus, onPack, onRestore, onEditBill }: Props) {
-  const [menu, setMenu] = useState<{ row: OrderListRow; anchor: HTMLElement; top: number; right: number } | null>(null);
-  const place = (anchor: HTMLElement) => { const r = anchor.getBoundingClientRect(); return { top: r.bottom, right: window.innerWidth - r.right }; };
-
-  // the menu is fixed (the table box would clip it): follow its button while the page or the table box scrolls, or the window resizes
-  const open = menu !== null;
-  useEffect(() => {
-    if (!open) return;
-    const follow = () => setMenu(m => (m ? { ...m, ...place(m.anchor) } : m));
-    window.addEventListener("scroll", follow, true);
-    window.addEventListener("resize", follow);
-    return () => { window.removeEventListener("scroll", follow, true); window.removeEventListener("resize", follow); };
-  }, [open]);
+  const rowMenu = useOrderRowMenu({ onView, onInvoice, onUpdateStatus, onPack, onEditBill });
 
   const allSelected = rows.length > 0 && rows.every(r => selected.has(r.id));
-  const packable = (o: OrderListRow) => (PACK_READY.has(o.status) && (o.status !== "paid-1" || !!o.is_rts)) || PACKED_STATUSES.has(o.status);
 
   return (
     // relative: the sr-only spans inside the cells are absolute, and without this box as their containing block they would widen the whole page.
@@ -132,7 +116,6 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
         <TableBody>
           {rows.map(o => {
             const no = formatOrderNo(o.id);
-            const owes = o.list.paid_amount > 0 && o.list.outstanding > 0;
             return (
               <TableRow
                 key={o.id}
@@ -159,21 +142,11 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
                 </TableCell>
                 <TableCell className={`${TD} text-end`}>
                   <span className="font-semibold text-gray-800 dark:text-white/90">฿{o.list.total_amount.toLocaleString()}</span>
-                  {owes && <span className="block text-theme-xs text-gray-500 dark:text-gray-400">ค้าง ฿{o.list.outstanding.toLocaleString()}</span>}
+                  {owes(o) && <span className="block text-theme-xs text-gray-500 dark:text-gray-400">ค้าง ฿{o.list.outstanding.toLocaleString()}</span>}
                 </TableCell>
                 <TableCell className={TD}><Progress o={o} /></TableCell>
                 <TableCell className={`${TD} text-end`} onClick={e => e.stopPropagation()}>
-                  <button
-                    type="button"
-                    className="dropdown-toggle inline-flex size-10 items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/[0.06] dark:hover:text-gray-300"
-                    aria-label={`เมนู ${no}`}
-                    title="Actions"
-                    aria-haspopup="menu"
-                    aria-expanded={menu?.row.id === o.id}
-                    onClick={e => setMenu(menu?.row.id === o.id ? null : { row: o, anchor: e.currentTarget, ...place(e.currentTarget) })}
-                  >
-                    <MoreDotIcon className="size-6 rotate-90" aria-hidden="true" />
-                  </button>
+                  <OrderRowMenuButton row={o} menu={rowMenu.menu} toggle={rowMenu.toggle} />
                 </TableCell>
               </TableRow>
             );
@@ -181,48 +154,7 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
         </TableBody>
       </Table>
 
-      {menu && createPortal(
-        <div style={{ position: "fixed", top: menu.top, right: menu.right, zIndex: 9999 }} role="menu">
-          <Dropdown isOpen onClose={() => setMenu(null)} className="w-56 p-2">
-            {[
-              { label: "View Order", run: onView },
-              { label: "Invoice", run: onInvoice },
-              { label: "Update Status", run: onUpdateStatus },
-            ].map(item => (
-              <DropdownItem
-                key={item.label}
-                onItemClick={() => { setMenu(null); item.run(menu.row); }}
-                className="flex w-full rounded-lg font-normal text-left text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
-              >
-                {item.label}
-              </DropdownItem>
-            ))}
-            {menu.row.list.can_edit ? (
-              <DropdownItem
-                onItemClick={() => { setMenu(null); onEditBill(menu.row); }}
-                className="flex w-full rounded-lg font-normal text-left text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
-              >
-                ✎ Edit Bill
-              </DropdownItem>
-            ) : (
-              <button type="button" disabled aria-describedby="row-edit-why" className="flex w-full flex-col rounded-lg px-4 py-2 text-left text-sm text-gray-400 dark:text-gray-500">
-                ✎ Edit Bill
-                <span id="row-edit-why" className="text-theme-xs">{menu.row.list.edit_block_reason}</span>
-              </button>
-            )}
-            {packable(menu.row) && (
-              <DropdownItem
-                onItemClick={() => { setMenu(null); onPack(menu.row); }}
-                className="flex w-full items-center gap-2 rounded-lg font-normal text-left text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-white/5 dark:hover:text-gray-300"
-              >
-                <BoxCubeIcon className="size-4 shrink-0" />
-                {PACKED_STATUSES.has(menu.row.status) ? "View Pack" : "Pack Order"}
-              </DropdownItem>
-            )}
-          </Dropdown>
-        </div>,
-        document.body
-      )}
+      {rowMenu.portal}
     </div>
   );
 }
