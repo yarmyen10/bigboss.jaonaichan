@@ -209,7 +209,8 @@ export default function Bill2UnitPrices() {
   }, [load]);
 
   // ── scope ──
-  const editableOrders = useMemo(() => orders.filter(isEditable), [orders]);
+  const editableOrders = useMemo(() => orders.filter(isEditable), [orders]);   // the one gate: rows, totals, member counts and PATCHes all start from this
+  const mergedBill2 = orders.filter(o => o.bill2.merged === true).length;
   const allLines = useMemo(() => toLines(items, editableOrders), [items, editableOrders]);
   const { options: categories, fallback: categoryFallback } = useMemo(() => categoryOptions(allLines), [allLines]);
   const category = categories.find(c => c.id === Number(params.get("category"))) ?? null;
@@ -390,6 +391,12 @@ export default function Bill2UnitPrices() {
 
         {notice && (
           <div role="alert" className="rounded-lg border border-error-200 bg-error-50 p-4 text-sm text-error-700 dark:border-error-500/30 dark:bg-error-500/10 dark:text-error-400">{notice}</div>
+        )}
+
+        {mergedBill2 > 0 && (
+          <p data-merged-bill2 className="rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800 dark:border-warning-500/30 dark:bg-warning-500/15 dark:text-warning-400">
+            มี {mergedBill2} ออเดอร์ที่ Bill 2 เป็นบิลรวม — ไม่ตั้งราคาที่หน้านี้ แก้ยอดได้ที่ Edit Bill ใน Order Management
+          </p>
         )}
 
         {/* Summary strip */}

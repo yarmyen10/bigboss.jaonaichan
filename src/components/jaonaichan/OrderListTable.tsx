@@ -6,7 +6,7 @@ import Checkbox from "../form/input/Checkbox";
 import OrderStatusBadge from "./OrderStatusBadge";
 import Badge from "../ui/badge/Badge";
 import { OrderRowMenuButton, useOrderRowMenu } from "./OrderRowMenu";
-import { MergeChip, MergedLink } from "./MergeChips";
+import { MergeChip, MergedLink, RefundChip } from "./MergeChips";
 
 /** The order as getOrderStatusDisplay wants it: the list's raw bill 2 status ('' = not started) decides Draft vs Payment, same as the server's tab. */
 export const statusInput = (o: OrderListRow) => ({
@@ -141,6 +141,7 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
                     {o.list.can_restore && <button type="button" onClick={e => { e.stopPropagation(); onRestore(o); }} aria-label={`กู้คืน ${no}`} className="h-10 text-theme-xs text-brand-500 hover:text-brand-600">↺ กู้คืน</button>}
                     {o.list.merge && <MergeChip size={o.list.merge.group_size} />}
                     {o.list.merged_into && <MergedLink into={o.list.merged_into} onOpen={onOpenOrder} />}
+                    {o.list.merge && o.list.merge.refund_due > 0 && <RefundChip amount={o.list.merge.refund_due} />}
                     {o.list.edited && <span data-edited title="แอดมินแก้ไขบิล"><Badge size="sm" color="info">✎ แก้ไขแล้ว</Badge></span>}
                   </span>
                 </TableCell>

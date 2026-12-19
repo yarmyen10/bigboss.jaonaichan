@@ -12,6 +12,7 @@ import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
 import { OrderBillTarget, RED_BUTTON } from "./OrderBillDialog";
 import OrderBillEditor from "./OrderBillEditor";
 import { UnmergeTarget } from "./UnmergeDialog";
+import { RefundTarget } from "./RefundDoneDialog";
 import { FROM_ROW, FromChip, MERGE_CHIP } from "./MergeChips";
 import { CloseIcon, PencilIcon } from "../../icons";
 
@@ -33,6 +34,8 @@ interface OrderDetailsProps {
   // Merge Bills (card #67): "ยกเลิกการรวม" on the main order (the page opens its confirm dialog) and the link from a merged order to its main order
   onUnmerge?: (t: UnmergeTarget) => void;
   onOpenOrder?: (id: number) => void;
+  // "บันทึกว่าโอนคืนแล้ว" on the refund note (round 4): the page opens its confirm dialog
+  onRefundDone?: (t: RefundTarget) => void;
   // Edit Bill (business-rules §5A): the "✎ Edit" button + edit mode exist only when the page passes onEditSaved
   onEditSaved?: (o: OrderEditSaved) => void;
   editOnOpen?: boolean; // open straight in edit mode (the table's ⋯ "✎ Edit Bill"), when the server allows it
@@ -234,7 +237,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
 
 // The order drawer (business-rules §4): right side on tablet/desktop, full screen on a phone. Money, the summary box,
 // "ลูกค้าเห็น" and the history come from the server (GET /orders/{id} detail{}) — the same helper as the list.
-export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onCancelBill, onRestoreBill, reloadKey = 0, onUnmerge, onOpenOrder, onEditSaved, editOnOpen = false }: OrderDetailsProps) {
+export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onCancelBill, onRestoreBill, reloadKey = 0, onUnmerge, onOpenOrder, onRefundDone, onEditSaved, editOnOpen = false }: OrderDetailsProps) {
   const [loaded, setDetail] = useState<OrderDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -404,6 +407,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const isMerged = displayed.status === "merged";   // its items and bills are on the main order: nothing here can be paid, edited, cancelled, packed or moved
   const editable = displayed.status !== "completed" && !isMerged;
   const merge = meta?.merge ?? null;
+  const refundDone = Boolean(merge && merge.refund_due <= 0 && merge.refund_done_at);
   const packable = (displayed.status === "paid-1" && !!displayed.is_rts) || displayed.status === "paid-2";
   const canCancel = Boolean(onCancelBill && meta?.can_cancel);
   const canRestore = Boolean(onRestoreBill && meta?.can_restore);
@@ -485,10 +489,13 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
               <button type="button" onClick={() => onOpenOrder?.(meta.merged_into!.id)} className="inline-flex h-10 items-center font-medium text-brand-500 hover:text-brand-600 dark:text-brand-400">รวมเข้ากับ {meta.merged_into.no}</button>
             </div>
           )}
-          {merge && merge.refund_due > 0 && (
-            <p data-refund-note className="rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800 dark:border-warning-500/30 dark:bg-warning-500/15 dark:text-warning-400">
-              ต้องโอนคืนลูกค้า <b>{baht(merge.refund_due)}</b> (ค่าส่งที่จ่ายเกินจากการรวมบิล)
-            </p>
+          {merge && (merge.refund_due > 0 || refundDone) && (
+            <div data-refund-state={refundDone ? "done" : "due"} className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm ${refundDone ? "border-success-200 bg-success-50 text-success-800 dark:border-success-500/30 dark:bg-success-500/15 dark:text-success-400" : "border-warning-200 bg-warning-50 text-warning-800 dark:border-warning-500/30 dark:bg-warning-500/15 dark:text-warning-400"}`}>
+              <p data-refund-note className="min-w-0 flex-1">
+                {refundDone ? "✓ โอนคืนลูกค้าแล้ว" : "ต้องโอนคืนลูกค้า"} <b>{baht(refundDone ? merge.refund : merge.refund_due)}</b> (ค่าส่งที่จ่ายเกินจากการรวมบิล)
+              </p>
+              {!refundDone && onRefundDone && <Button variant="outline" size="sm" className="w-full sm:w-auto" onClick={() => onRefundDone({ id: displayed.id, username: displayed.customer.username ?? "", amount: merge.refund_due })}>บันทึกว่าโอนคืนแล้ว</Button>}
+            </div>
           )}
           <Section title="CUSTOMER">
             <dl className="grid grid-cols-3 gap-x-4 gap-y-2 rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-700">

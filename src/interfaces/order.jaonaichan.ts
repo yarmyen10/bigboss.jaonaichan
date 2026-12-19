@@ -51,6 +51,8 @@ export interface Bill {
     import_fee_by_product?: Record<number, number>
     local_shipping?: number
     extra_shipping_by_product?: Record<number, number>
+    /** this order's Bill 2 is the merge's bill: Bill 2 Unit Prices must not price it (absent on an older server = false) */
+    merged?: boolean
 }
 
 /** bill1 / bill2 — summary version (ไม่มี paid_at) ใช้ใน bulk / flat */
@@ -564,6 +566,30 @@ export interface MergePreview {
     result?: 'collect' | 'refund' | 'paid'
     target_stage?: 'RTS' | 'B1' | 'B2'
     target_status?: string
+}
+
+/** one main order of GET /merge/history (round 4): a merge that is still in force */
+export interface MergeHistoryOrder {
+    id: number
+    no: string
+    username: string
+    name: string
+    rts: boolean
+    round: string | null              // null for RTS
+    status: string
+    label: string                     // display name, like MergeOrderRow.label
+    sources: { id: number; no: string }[]
+    merged_at: string
+    merged_by: string
+    collect: number                   // latest merged bill total (0 = nothing to collect)
+    collect_paid: boolean
+    refund: number                    // 0 = no refund
+    refund_done_at: string | null     // null = not recorded yet
+}
+
+export interface MergeHistoryResponse {
+    count: number
+    orders: MergeHistoryOrder[]
 }
 
 /** 400 / 404 */

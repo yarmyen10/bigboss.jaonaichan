@@ -8,6 +8,11 @@ export const MergeChip = ({ size, className = "" }: { size: number; className?: 
   <span data-merge-chip className={`inline-flex items-center ${MERGE_CHIP} ${className}`}>🔗 รวม {size} ออเดอร์</span>
 );
 
+/** "รอโอนคืน ฿x" on the main order of a merge while a refund is still to be paid back (prototype .chip.c-bad) */
+export const RefundChip = ({ amount }: { amount: number }) => (
+  <span data-refund-chip className="inline-flex items-center rounded-full bg-error-50 px-2 py-0.5 text-theme-xs font-medium whitespace-nowrap text-error-700 dark:bg-error-500/15 dark:text-error-400">รอโอนคืน ฿{amount.toLocaleString()}</span>
+);
+
 /** "→ ORD-…" on a merged order's row: opens the main order. */
 export const MergedLink = ({ into, onOpen }: { into: { id: number; no: string }; onOpen: (id: number) => void }) => (
   <button type="button" data-merged-link aria-label={`รวมเข้ากับ ${into.no}`} onClick={e => { e.stopPropagation(); onOpen(into.id); }} className="inline-flex h-10 items-center text-theme-xs text-brand-500 hover:text-brand-600 dark:text-brand-400">→ {into.no}</button>

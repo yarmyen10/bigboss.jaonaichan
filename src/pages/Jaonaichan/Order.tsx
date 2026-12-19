@@ -35,9 +35,10 @@ import ProductDetailsCard from "../../components/jaonaichan/ProductDetailsCard";
 import OrderDetails from "../../components/jaonaichan/OrderDetails";
 import BottomSheet from "../../components/ui/bottom-sheet/BottomSheet";
 import { PER_PAGE_OPTIONS, useOrderList } from "../../hooks/jaonaichan/useOrderList";
-import { useMergeCandidates } from "../../hooks/jaonaichan/useMergeCandidates";
+import { useMergeCandidates, useMergeHistory } from "../../hooks/jaonaichan/useMergeCandidates";
 import MergeBillsTab from "../../components/jaonaichan/MergeBillsTab";
 import UnmergeDialog, { UnmergeTarget } from "../../components/jaonaichan/UnmergeDialog";
+import RefundDoneDialog, { RefundTarget } from "../../components/jaonaichan/RefundDoneDialog";
 import { useManageProducts } from "../../hooks/jaonaichan/useManageProducts";
 import { useOrderModals } from "../../hooks/jaonaichan/useOrderModals";
 import BillPreviewTable from "../../components/jaonaichan/BillPreviewTable";
@@ -176,6 +177,7 @@ export default function Order() {
   const { orders: rows, counts, pagination, reload } = list;
   const [mergeTab, setMergeTab] = useState(false);
   const merge = useMergeCandidates(list.q);   // always loaded: the tab's number is the customer count
+  const mergeHistory = useMergeHistory(list.q, mergeTab);   // รวมแล้ว: read only while the Merge Bills tab is open
   // the tab strip scrolls sideways on a phone: keep the active tab fully in view (on load and when it changes)
   useEffect(() => { tabsRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ inline: "nearest", block: "nearest" }); }, [list.tab, mergeTab, spinning]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -185,7 +187,8 @@ export default function Order() {
   useEffect(() => { setSelected(new Set()); }, [rows]);
 
   const mergeReload = merge.reload;
-  const handleSaved = useCallback(() => { reload(); mergeReload(); }, [reload, mergeReload]);
+  const historyReload = mergeHistory.reload;
+  const handleSaved = useCallback(() => { reload(); mergeReload(); historyReload(); }, [reload, mergeReload, historyReload]);
 
   // ยกเลิกบิล / ↺ กู้คืนบิล (business-rules §5): one confirm dialog for the drawer and the table's "↺ กู้คืน" link
   const [billAction, setBillAction] = useState<{ action: OrderBillAction; target: OrderBillTarget } | null>(null);
@@ -197,6 +200,7 @@ export default function Order() {
   } });
   // Merge Bills (card #67): one confirm dialog for the main order's drawer; a merge or an unmerge reloads the list, the tab and the open drawer
   const [unmerge, setUnmerge] = useState<UnmergeTarget | null>(null);
+  const [refundDone, setRefundDone] = useState<RefundTarget | null>(null);
   const merged = (message: string) => { handleSaved(); setEditOnOpen(false); setDrawerReload(n => n + 1); setToast(message); };
   const openOrder = (id: number) => { getOrder(id).then((order: OrderIF) => { setEditOnOpen(false); handleViewMore(order); }).catch(() => {/* silent, like ?orderId= */}); };
   const billDone = (action: OrderBillAction, id: number) => {
@@ -368,6 +372,7 @@ export default function Order() {
               loadError={merge.loadError}
               searching={list.q !== ""}
               onRetry={merge.reload}
+              history={mergeHistory}
               onView={openOrder}
               onMerged={o => merged(`รวมบิลสำเร็จ → ${formatOrderNo(o.id)}${Number(o.detail?.merge?.collect) > 0 ? " · ส่งลิงก์บิลให้ลูกค้าทาง LINE" : ""}`)}
               onStale={handleSaved}
@@ -896,6 +901,7 @@ export default function Order() {
         onCancelBill={target => setBillAction({ action: "cancel", target })}
         onRestoreBill={target => setBillAction({ action: "restore", target })}
         onUnmerge={setUnmerge}
+        onRefundDone={setRefundDone}
         onOpenOrder={openOrder}
         reloadKey={drawerReload}
         editOnOpen={editOnOpen}
@@ -906,6 +912,12 @@ export default function Order() {
         onClose={() => setUnmerge(null)}
         onStale={() => { handleSaved(); setDrawerReload(n => n + 1); }}
         onDone={() => { setUnmerge(null); merged("ยกเลิกการรวมแล้ว"); }}
+      />
+      <RefundDoneDialog
+        target={refundDone}
+        onClose={() => setRefundDone(null)}
+        onStale={() => { handleSaved(); setDrawerReload(n => n + 1); }}
+        onDone={() => { setRefundDone(null); merged("บันทึกการโอนคืนแล้ว"); }}
       />
       <OrderBillDialog
         action={billAction?.action ?? null}
