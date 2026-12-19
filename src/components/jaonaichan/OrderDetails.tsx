@@ -408,7 +408,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const canCancel = Boolean(onCancelBill && meta?.can_cancel);
   const canRestore = Boolean(onRestoreBill && meta?.can_restore);
   const canEditFlow = Boolean(onEditSaved && meta && !isMerged);
-  const cancelWhy = onCancelBill && meta && !meta.can_cancel ? meta.cancel_block_reason : null;   // the main order of a merge: unmerge first
+  const cancelWhy = onCancelBill && meta && !meta.can_cancel && merge?.can_unmerge ? meta.cancel_block_reason : null;   // the main order of a merge: unmerge first (when it no longer can be, the unmerge reason says why)
   const hasFooter = Boolean(onInvoice || onUpdateStatus || (onPack && packable) || canCancel || canRestore || canEditFlow);
   const billTarget = (): OrderBillTarget => ({
     id: displayed.id,
@@ -662,9 +662,9 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-gray-200 p-4 dark:border-gray-800 sm:px-6">
             {canCancel && <button type="button" className={`${RED_BUTTON} w-full sm:mr-auto sm:w-auto`} onClick={() => onCancelBill?.(billTarget())}>ยกเลิกบิล</button>}
             {canRestore && <Button size="sm" className="w-full sm:mr-auto sm:w-auto" onClick={() => onRestoreBill?.(billTarget())}>↺ กู้คืนบิล</Button>}
-            {cancelWhy && <p id="order-cancel-why" className="w-full text-theme-xs text-gray-500 dark:text-gray-400 sm:mr-auto sm:w-auto sm:max-w-xs">{cancelWhy}</p>}   {/* no cancel button here: the server says unmerge first */}
+            {cancelWhy && <p id="order-cancel-why" className="w-full text-theme-xs text-gray-500 dark:text-gray-400">{cancelWhy}</p>}   {/* no cancel button here: the server says unmerge first */}
             {onUnmerge && merge && (
-              <span className="flex w-full flex-col items-stretch gap-1 sm:w-auto sm:max-w-xs">
+              <span className="flex w-full flex-col items-stretch gap-1 sm:mr-auto sm:w-auto sm:max-w-xs">
                 <button type="button" disabled={!merge.can_unmerge} aria-describedby={merge.can_unmerge ? undefined : "order-unmerge-why"} className={UNMERGE_BUTTON}
                   onClick={() => onUnmerge({ id: displayed.id, username: displayed.customer.username ?? "", sources: merge.sources })}>ยกเลิกการรวม</button>
                 {!merge.can_unmerge && merge.unmerge_block_reason && <span id="order-unmerge-why" className="text-theme-xs text-gray-500 dark:text-gray-400">{merge.unmerge_block_reason}</span>}
