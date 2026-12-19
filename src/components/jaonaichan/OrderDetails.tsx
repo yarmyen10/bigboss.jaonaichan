@@ -11,6 +11,8 @@ import { TypeChip, typeLabel } from "./OrderListTable";
 import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
 import { OrderBillTarget, RED_BUTTON } from "./OrderBillDialog";
 import OrderBillEditor from "./OrderBillEditor";
+import { UnmergeTarget } from "./UnmergeDialog";
+import { FROM_ROW, FromChip, MERGE_CHIP } from "./MergeChips";
 import { CloseIcon, PencilIcon } from "../../icons";
 
 const stripHtml = (html: string) =>
@@ -27,7 +29,10 @@ interface OrderDetailsProps {
   // ยกเลิกบิล / ↺ กู้คืนบิล (business-rules §5): the page opens its confirm dialog; shown only when the server says can_cancel / can_restore
   onCancelBill?: (t: OrderBillTarget) => void;
   onRestoreBill?: (t: OrderBillTarget) => void;
-  reloadKey?: number;   // bump to reload the detail (after a cancel / restore)
+  reloadKey?: number;   // bump to reload the detail (after a cancel / restore / unmerge)
+  // Merge Bills (card #67): "ยกเลิกการรวม" on the main order (the page opens its confirm dialog) and the link from a merged order to its main order
+  onUnmerge?: (t: UnmergeTarget) => void;
+  onOpenOrder?: (id: number) => void;
   // Edit Bill (business-rules §5A): the "✎ Edit" button + edit mode exist only when the page passes onEditSaved
   onEditSaved?: (o: OrderEditSaved) => void;
   editOnOpen?: boolean; // open straight in edit mode (the table's ⋯ "✎ Edit Bill"), when the server allows it
@@ -64,7 +69,11 @@ const BILL_STATE: Record<OrderBillState, { chip: string; color: BadgeColor; sub:
   draft:     { chip: "Draft · ลูกค้ายังไม่เห็น", color: "light", sub: "แอดมินกำลังจัดการที่ Bill 2 Unit Prices" },
   none:      { chip: "", color: "light", sub: "ยังไม่ออกบิล" },
   cancelled: { chip: "Cancelled", color: "light", sub: "ยกเลิกแล้ว" },
+  offset:    { chip: "หักแล้ว", color: "success", sub: "ไม่ต้องจ่ายเพิ่ม" },   // a merged bill covered by shipping paid before: not money paid
 };
+
+const REFUND_BOX = "border-error-200 bg-error-50 text-error-700 dark:border-error-500/30 dark:bg-error-500/15 dark:text-error-400";
+const UNMERGE_BUTTON = "inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-error-500 shadow-theme-xs transition hover:bg-error-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-700 dark:bg-gray-800 dark:hover:bg-white/[0.03]";
 
 // business-rules §4: ONE coloured box under ยอดทั้งหมด / จ่ายแล้ว
 const MUTED_BOX = "border-gray-200 bg-gray-50 text-gray-700 dark:border-gray-700 dark:bg-white/[0.03] dark:text-gray-300";
@@ -151,6 +160,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
   }
 
   const dash = <span className="text-gray-300 dark:text-gray-700">—</span>;
+  const seen = new Set<number>();
 
   return (
     <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-white/[0.05] dark:bg-white/[0.03]">
@@ -170,9 +180,11 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
           <tbody className="divide-y divide-gray-100 dark:divide-white/[0.05]">
             {items.map(item => {
               const pid = item.product.id;
-              const up = upMap[pid] ?? 0;
-              const cs = csMap[pid] ?? 0;
-              const fee = ifMap[pid] ?? 0;
+              const first = !seen.has(pid);   // the amounts are per product: a second line of it (after a merge) must not count them again
+              seen.add(pid);
+              const up = first ? upMap[pid] ?? 0 : 0;
+              const cs = first ? csMap[pid] ?? 0 : 0;
+              const fee = first ? ifMap[pid] ?? 0 : 0;
               const rowTotal = up + cs + fee;
               return (
                 <tr key={item.item_id}>
@@ -222,7 +234,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
 
 // The order drawer (business-rules §4): right side on tablet/desktop, full screen on a phone. Money, the summary box,
 // "ลูกค้าเห็น" and the history come from the server (GET /orders/{id} detail{}) — the same helper as the list.
-export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onCancelBill, onRestoreBill, reloadKey = 0, onEditSaved, editOnOpen = false }: OrderDetailsProps) {
+export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onCancelBill, onRestoreBill, reloadKey = 0, onUnmerge, onOpenOrder, onEditSaved, editOnOpen = false }: OrderDetailsProps) {
   const [loaded, setDetail] = useState<OrderDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -230,6 +242,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const [slip1, setSlip1] = useState<string | null>(null);
   const [slip2, setSlip2] = useState<string | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [extraSlips, setExtraSlips] = useState<Record<string, string>>({});   // slips of a merge's bills that are not this order's own Bill 1 / Bill 2, by "order/bill"
   const [lightbox, setLightbox] = useState<OrderItem | null>(null);
   const [reVerifying, setReVerifying] = useState(false);
   const [reVerifyError, setReVerifyError] = useState<string | null>(null);
@@ -265,6 +278,25 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const displayed = detail ?? order;
   const items: OrderItem[] = detail?.items ?? [];
   const meta = detail?.detail ?? null;
+  const lines = meta?.merge && meta.bill_lines?.length ? meta.bill_lines : null;   // a merge's own bill list; every other order keeps its two bills as they were
+  const extraKey = (lines ?? []).flatMap(l => l.slip && !(l.slip.order_id === displayed?.id && l.slip.bill <= 2) ? [`${l.slip.order_id}/${l.slip.bill}`] : []).join(",");
+
+  useEffect(() => {
+    setExtraSlips({});
+    if (!isOpen || !extraKey) return;
+    let cancelled = false;
+    const created: string[] = [];
+    for (const k of extraKey.split(",")) {
+      const [orderId, bill] = k.split("/").map(Number);
+      getBillSlipObjectUrl(orderId, bill).then(url => {
+        if (!url) return;
+        if (cancelled) { URL.revokeObjectURL(url); return; }
+        created.push(url);
+        setExtraSlips(m => ({ ...m, [k]: url }));
+      }).catch(err => console.error(`load slip ${k}`, err));
+    }
+    return () => { cancelled = true; for (const u of created) URL.revokeObjectURL(u); };
+  }, [isOpen, extraKey]);
 
   useEffect(() => {
     if (!isOpen || !displayed) return;
@@ -369,11 +401,14 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
 
   const round = meta?.round ?? (order as Partial<OrderListRow> | null)?.list?.round ?? null;
   const cancelledAt = meta?.cancelled_at ?? null;
-  const editable = displayed.status !== "completed";
+  const isMerged = displayed.status === "merged";   // its items and bills are on the main order: nothing here can be paid, edited, cancelled, packed or moved
+  const editable = displayed.status !== "completed" && !isMerged;
+  const merge = meta?.merge ?? null;
   const packable = (displayed.status === "paid-1" && !!displayed.is_rts) || displayed.status === "paid-2";
   const canCancel = Boolean(onCancelBill && meta?.can_cancel);
   const canRestore = Boolean(onRestoreBill && meta?.can_restore);
-  const canEditFlow = Boolean(onEditSaved && meta);
+  const canEditFlow = Boolean(onEditSaved && meta && !isMerged);
+  const cancelWhy = onCancelBill && meta && !meta.can_cancel && merge?.can_unmerge ? meta.cancel_block_reason : null;   // the main order of a merge: unmerge first (when it no longer can be, the unmerge reason says why)
   const hasFooter = Boolean(onInvoice || onUpdateStatus || (onPack && packable) || canCancel || canRestore || canEditFlow);
   const billTarget = (): OrderBillTarget => ({
     id: displayed.id,
@@ -385,6 +420,14 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   });
   const itemDiscount = items.reduce((s, i) => s + Number(i.discount || 0), 0);   // WooCommerce coupons; Edit Bill discounts come in the bill's note
   const billLabel = (n: 1 | 2) => displayed.is_rts ? "Bill" : n === 1 ? "Bill 1 · บิลจีน" : "Bill 2 · บิลไทย";
+  const slipOf = (s: { order_id: number; bill: number }) => s.order_id === displayed.id && s.bill <= 2 ? (s.bill === 1 ? slip1 : slip2) : extraSlips[`${s.order_id}/${s.bill}`] ?? null;
+  // one row per bill: the merge's own list (labels, bills brought from other orders, "หักแล้ว") or the order's Bill 1 / Bill 2
+  const billRows = !meta ? [] : lines
+    ? lines.map((l, i) => ({ key: `${l.order_id}-${l.n}-${i}`, n: l.n, label: l.label, state: l.state, paidAt: l.paid_at, note: l.note ? ` · ${l.note}` : "", amount: l.amount,
+        slip: l.slip ? slipOf(l.slip) : null, reVerify: l.state === "verify" && l.order_id === displayed.id && l.n <= 2 ? (l.n as 1 | 2) : null }))
+    : meta.bills.map(b => ({ key: String(b.n), n: b.n, label: billLabel(b.n), state: b.state, paidAt: b.paid_at, amount: b.amount,
+        note: [b.n === 1 && itemDiscount > 0 ? `ส่วนลด ${baht(itemDiscount)}` : "", b.note].filter(Boolean).map(t => ` · ${t}`).join(""),
+        slip: b.n === 1 ? slip1 : slip2, reVerify: (b.n === 1 ? displayed.bill1 : displayed.bill2).status === "submitted" ? b.n : null }));
   const lightboxImg = lightbox ? (lightbox.product.image?.large ?? lightbox.product.image?.full ?? lightbox.product.image?.medium ?? lightbox.product.image?.thumbnail ?? null) : null;
 
   const loadingOrError = loadError ? (
@@ -413,6 +456,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
             <div className="flex flex-wrap items-center gap-2">
               <OrderStatusBadge order={displayed} />
               {cancelledAt && <span className="text-theme-xs text-gray-500 dark:text-gray-400">ยกเลิกเมื่อ {fmtDateTime(cancelledAt)}</span>}
+              {merge && <span data-merge-from className={`inline-flex items-center ${MERGE_CHIP}`}>🔗 รวมจาก {merge.sources.map(s => s.no).join(", ")}</span>}
             </div>
             {(displayed.linked_rts_order_id || displayed.parent_order_id) && (
               <p className="text-theme-xs text-gray-500 dark:text-gray-400">
@@ -435,6 +479,17 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
         ) : <>
         {/* Body */}
         <div className="custom-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:p-6">
+          {meta?.merged_into && (
+            <div data-merged-into className="flex flex-wrap items-center gap-x-3 rounded-lg border border-warning-200 bg-warning-50 px-4 py-1 text-sm text-warning-800 dark:border-warning-500/30 dark:bg-warning-500/15 dark:text-warning-400">
+              <span>ออเดอร์นี้ถูกรวมแล้ว — ดูประวัติได้อย่างเดียว</span>
+              <button type="button" onClick={() => onOpenOrder?.(meta.merged_into!.id)} className="inline-flex h-10 items-center font-medium text-brand-500 hover:text-brand-600 dark:text-brand-400">รวมเข้ากับ {meta.merged_into.no}</button>
+            </div>
+          )}
+          {merge && merge.refund_due > 0 && (
+            <p data-refund-note className="rounded-lg border border-warning-200 bg-warning-50 px-4 py-3 text-sm text-warning-800 dark:border-warning-500/30 dark:bg-warning-500/15 dark:text-warning-400">
+              ต้องโอนคืนลูกค้า <b>{baht(merge.refund_due)}</b> (ค่าส่งที่จ่ายเกินจากการรวมบิล)
+            </p>
+          )}
           <Section title="CUSTOMER">
             <dl className="grid grid-cols-3 gap-x-4 gap-y-2 rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-700">
               {([
@@ -486,7 +541,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
             </div>
           </Section>
 
-          <Section title="ORDER ITEMS">
+          <Section title="ORDER ITEMS" action={merge ? <span data-merge-items-chip className={MERGE_CHIP}>รวม {merge.group_size} ออเดอร์</span> : undefined}>
             {!detail ? loadingOrError : items.length === 0 ? (
               <p className="text-sm text-gray-400 dark:text-gray-500">ไม่มีรายการสินค้า</p>
             ) : (
@@ -495,7 +550,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
                   const thumb = item.product.image?.thumbnail ?? item.product.image?.medium ?? null;
                   const options = itemOptions(item);
                   return (
-                    <li key={item.item_id} className="flex items-center gap-3 p-3" data-item={item.item_id}>
+                    <li key={item.item_id} className={merge ? `flex items-center gap-3 border-l-3 p-3 ${item.from_order_no ? FROM_ROW : "border-l-transparent"}` : "flex items-center gap-3 p-3"} data-item={item.item_id}>
                       <button
                         type="button"
                         onClick={() => setLightbox(item)}
@@ -508,6 +563,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-gray-800 dark:text-white/90">{item.name}</p>
                         <p className="truncate text-theme-xs text-gray-500 dark:text-gray-400">{options || "—"}</p>
+                        {item.from_order_no && <FromChip no={item.from_order_no} />}
                       </div>
                       <span className="shrink-0 text-sm text-gray-500 dark:text-gray-400">×{item.quantity}</span>
                       <span className="w-20 shrink-0 text-end text-sm font-semibold text-gray-800 dark:text-white/90">{baht(item.total)}</span>
@@ -523,21 +579,19 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
               <div className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
                 {reVerifyError && <p className="rounded-lg bg-error-50 px-3 py-2 text-xs text-error-600 dark:bg-error-500/10 dark:text-error-400">{reVerifyError}</p>}
                 <ul className="divide-y divide-gray-100 dark:divide-gray-800">
-                  {meta.bills.map(b => {
+                  {billRows.map(b => {
                     const st = BILL_STATE[b.state];
-                    const slip = b.n === 1 ? slip1 : slip2;
-                    const raw = (b.n === 1 ? displayed.bill1 : displayed.bill2).status;
-                    const note = [b.n === 1 && itemDiscount > 0 ? `ส่วนลด ${baht(itemDiscount)}` : "", b.note].filter(Boolean).map(t => ` · ${t}`).join("");
+                    const slip = b.slip;
                     return (
-                      <li key={b.n} data-bill={b.n} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
+                      <li key={b.key} data-bill={b.n} className="flex flex-wrap items-start gap-x-3 gap-y-1 py-3 first:pt-0 last:pb-0">
                         <div className="min-w-0 flex-1">
-                          <p className="text-sm font-medium text-gray-800 dark:text-white/90">{billLabel(b.n)}</p>
-                          <p className="text-theme-xs text-gray-500 dark:text-gray-400">{b.state === "paid" && b.paid_at ? `จ่าย ${fmtDateTime(b.paid_at)}` : st.sub}{note}</p>
+                          <p className="text-sm font-medium text-gray-800 dark:text-white/90">{b.label}</p>
+                          <p className="text-theme-xs text-gray-500 dark:text-gray-400">{b.state === "paid" && b.paidAt ? `จ่าย ${fmtDateTime(b.paidAt)}` : st.sub}{b.note}</p>
                           {slip && (
                             <div className="flex flex-wrap gap-x-4">
                               <button type="button" onClick={() => setPreviewUrl(slip)} className="h-10 text-sm text-brand-500 hover:text-brand-600">ดูสลิป</button>
-                              {raw === "submitted" && (
-                                <button type="button" onClick={() => handleReVerify(b.n)} disabled={reVerifying} className="h-10 text-sm text-amber-600 hover:underline disabled:opacity-50">
+                              {b.reVerify && (
+                                <button type="button" onClick={() => handleReVerify(b.reVerify!)} disabled={reVerifying} className="h-10 text-sm text-amber-600 hover:underline disabled:opacity-50">
                                   {reVerifying ? "กำลังตรวจ…" : "ตรวจสลิปอีกครั้ง"}
                                 </button>
                               )}
@@ -568,6 +622,12 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
                   <div data-summary-box={meta.box.kind} className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 text-sm font-semibold ${box.cls}`}>
                     <span>{box.label}</span>
                     <span>{boxValue}</span>
+                  </div>
+                )}
+                {merge && merge.refund_due > 0 && (
+                  <div data-summary-box="refund" className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 text-sm font-semibold ${REFUND_BOX}`}>
+                    <span>ต้องโอนคืนลูกค้า</span>
+                    <span>{baht(merge.refund_due)}</span>
                   </div>
                 )}
               </div>
@@ -602,8 +662,16 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-gray-200 p-4 dark:border-gray-800 sm:px-6">
             {canCancel && <button type="button" className={`${RED_BUTTON} w-full sm:mr-auto sm:w-auto`} onClick={() => onCancelBill?.(billTarget())}>ยกเลิกบิล</button>}
             {canRestore && <Button size="sm" className="w-full sm:mr-auto sm:w-auto" onClick={() => onRestoreBill?.(billTarget())}>↺ กู้คืนบิล</Button>}
+            {cancelWhy && <p id="order-cancel-why" className="w-full text-theme-xs text-gray-500 dark:text-gray-400">{cancelWhy}</p>}   {/* no cancel button here: the server says unmerge first */}
+            {onUnmerge && merge && (
+              <span className="flex w-full flex-col items-stretch gap-1 sm:mr-auto sm:w-auto sm:max-w-xs">
+                <button type="button" disabled={!merge.can_unmerge} aria-describedby={merge.can_unmerge ? undefined : "order-unmerge-why"} className={UNMERGE_BUTTON}
+                  onClick={() => onUnmerge({ id: displayed.id, username: displayed.customer.username ?? "", sources: merge.sources })}>ยกเลิกการรวม</button>
+                {!merge.can_unmerge && merge.unmerge_block_reason && <span id="order-unmerge-why" className="text-theme-xs text-gray-500 dark:text-gray-400">{merge.unmerge_block_reason}</span>}
+              </span>
+            )}
             {onInvoice && <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => onInvoice(displayed)}>Invoice</Button>}
-            {onUpdateStatus && <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => onUpdateStatus(displayed)}>Status</Button>}
+            {onUpdateStatus && !isMerged && <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={() => onUpdateStatus(displayed)}>Status</Button>}
             {onPack && packable && <Button size="sm" className="flex-1 sm:flex-none" onClick={() => onPack(displayed)}>Pack</Button>}
             {canEditFlow && meta && (
               <span className="flex flex-1 flex-col items-stretch gap-1 sm:flex-none">

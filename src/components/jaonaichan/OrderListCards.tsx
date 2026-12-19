@@ -4,15 +4,17 @@ import Badge from "../ui/badge/Badge";
 import OrderStatusBadge from "./OrderStatusBadge";
 import { OrderRowMenuButton, useOrderRowMenu, type OrderRowActions } from "./OrderRowMenu";
 import { fmtDate, owes, statusInput, TypeChip } from "./OrderListTable";
+import { MergeChip, MergedLink } from "./MergeChips";
 
 interface Props extends OrderRowActions {
   rows: OrderListRow[];
   onRestore: (o: OrderListRow) => void;
+  onOpenOrder: (id: number) => void;   // "→ ORD-…" on a merged order: its main order
 }
 
 // The Order Management list below lg: one dense bordered row per order instead of the table (which needs sideways scrolling).
 // Tap a row = the same drawer as a table row; the ⋯ menu is the table's menu. No checkboxes here (bulk actions stay on the table).
-export default function OrderListCards({ rows, onRestore, ...actions }: Props) {
+export default function OrderListCards({ rows, onRestore, onOpenOrder, ...actions }: Props) {
   const rowMenu = useOrderRowMenu(actions);
 
   return (
@@ -32,6 +34,8 @@ export default function OrderListCards({ rows, onRestore, ...actions }: Props) {
                 <div className="flex flex-wrap items-center justify-end gap-x-2">
                   <OrderStatusBadge order={statusInput(o)} />
                   {o.list.can_restore && <button type="button" onClick={e => { e.stopPropagation(); onRestore(o); }} aria-label={`กู้คืน ${no}`} className="h-10 text-theme-xs text-brand-500 hover:text-brand-600">↺ กู้คืน</button>}
+                  {o.list.merge && <MergeChip size={o.list.merge.group_size} />}
+                  {o.list.merged_into && <MergedLink into={o.list.merged_into} onOpen={onOpenOrder} />}
                   {o.list.edited && <span data-edited title="แอดมินแก้ไขบิล"><Badge size="sm" color="info">✎ แก้ไขแล้ว</Badge></span>}
                 </div>
               </div>

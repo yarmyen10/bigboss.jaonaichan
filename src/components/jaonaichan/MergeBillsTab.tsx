@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import type { MergeCustomer, MergeOrderRow, MergePreview } from "../../interfaces/order.jaonaichan";
+import type { MergeCustomer, MergeOrderRow, MergePreview, OrderDetailResponse } from "../../interfaces/order.jaonaichan";
 import { ORDER_STATUS_DETAILS, STATUS_DISPLAY_GROUPS, STATUS_PROGRESS_COLOR } from "../../config/orderStatus.jaonaichan";
 import { postMergePreview } from "../../services/jaonaichan";
 import { useMinWidth } from "../../hooks/useMinWidth";
@@ -174,10 +174,12 @@ interface Props {
   searching: boolean;                 // a search text is on: the empty state says "not found" instead of "none yet"
   onRetry: () => void;
   onView: (orderId: number) => void;  // opens the order drawer
+  onMerged: (order: OrderDetailResponse) => void;  // a merge was written: the page shows the toast and reloads the list + this tab
+  onStale: () => void;                // a refusal or an unknown result: the page reloads the list + this tab
 }
 
-// The 🔗 Merge Bills tab (card #67 round 2, business-rules §7.7). Read only: it lists who can merge and shows the preview in the confirm dialog.
-export default function MergeBillsTab({ customers, count, isLoading, loadError, searching, onRetry, onView }: Props) {
+// The 🔗 Merge Bills tab (card #67, business-rules §7.7): who can merge, the preview in the confirm dialog, and the confirm itself.
+export default function MergeBillsTab({ customers, count, isLoading, loadError, searching, onRetry, onView, onMerged, onStale }: Props) {
   const isLg = useMinWidth(1024);   // ADR rule 10: table from lg, cards below
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -200,7 +202,7 @@ export default function MergeBillsTab({ customers, count, isLoading, loadError, 
       <div className="space-y-3 p-4 sm:p-6">
         <div role="tablist" aria-label="รวมบิล" className="inline-flex rounded-xl bg-gray-100 p-1 dark:bg-white/5">
           <button type="button" role="tab" aria-selected className="h-10 rounded-lg bg-white px-4 text-sm font-medium text-gray-800 shadow-theme-xs dark:bg-gray-800 dark:text-white/90">รวมได้{count !== null ? ` (${count})` : ""}</button>
-          {/* รวมแล้ว (history) arrives with the write round: no endpoint yet */}
+          {/* รวมแล้ว (history) arrives with round 4: no endpoint yet */}
           <button type="button" role="tab" aria-selected={false} disabled title="เปิดใช้ในรอบถัดไป" className="h-10 cursor-not-allowed rounded-lg px-4 text-sm text-gray-500 opacity-60 dark:text-gray-400">รวมแล้ว</button>
         </div>
         <p className="text-sm text-gray-600 dark:text-gray-400">
@@ -283,7 +285,7 @@ export default function MergeBillsTab({ customers, count, isLoading, loadError, 
         </ul>
       )}
 
-      {confirm && <MergeConfirmDialog customer={confirm.customer} ids={confirm.ids} initial={confirm.preview} onClose={() => setConfirm(null)} />}
+      {confirm && <MergeConfirmDialog customer={confirm.customer} ids={confirm.ids} initial={confirm.preview} onClose={() => setConfirm(null)} onStale={onStale} onDone={order => { setSelected(prev => { const next = new Set(prev); confirm.ids.forEach(id => next.delete(id)); return next; }); setConfirm(null); onMerged(order); }} />}
     </div>
   );
 }

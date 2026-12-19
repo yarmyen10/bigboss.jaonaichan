@@ -47,13 +47,13 @@ export function useOrderRowMenu(actions: OrderRowActions) {
         {[
           { label: "View Order", run: actions.onView },
           { label: "Invoice", run: actions.onInvoice },
-          { label: "Update Status", run: actions.onUpdateStatus },
+          ...(menu.row.status === "merged" ? [] : [{ label: "Update Status", run: actions.onUpdateStatus }]),   // a merged order takes no status change
         ].map(item => (
           <DropdownItem key={item.label} onItemClick={() => { setMenu(null); item.run(menu.row); }} className={itemClass}>
             {item.label}
           </DropdownItem>
         ))}
-        {menu.row.list.can_edit ? (
+        {menu.row.status === "merged" ? null : menu.row.list.can_edit ? (
           <DropdownItem onItemClick={() => { setMenu(null); actions.onEditBill(menu.row); }} className={itemClass}>
             ✎ Edit Bill
           </DropdownItem>
