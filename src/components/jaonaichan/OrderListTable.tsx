@@ -6,6 +6,7 @@ import Checkbox from "../form/input/Checkbox";
 import OrderStatusBadge from "./OrderStatusBadge";
 import Badge from "../ui/badge/Badge";
 import { OrderRowMenuButton, useOrderRowMenu } from "./OrderRowMenu";
+import { MergeChip, MergedLink } from "./MergeChips";
 
 /** The order as getOrderStatusDisplay wants it: the list's raw bill 2 status ('' = not started) decides Draft vs Payment, same as the server's tab. */
 export const statusInput = (o: OrderListRow) => ({
@@ -79,10 +80,11 @@ interface Props {
   onPack: (o: OrderListRow) => void;
   onRestore: (o: OrderListRow) => void;
   onEditBill: (o: OrderListRow) => void;   // ✎ Edit Bill (business-rules §5A): the drawer opens in edit mode
+  onOpenOrder: (id: number) => void;       // "→ ORD-…" on a merged order: its main order
 }
 
 // The Order Management table (card #66). Wider than a phone: the box around it scrolls sideways, the page does not.
-export default function OrderListTable({ rows, sort, onSort, selected, onToggle, onToggleAll, onView, onInvoice, onUpdateStatus, onPack, onRestore, onEditBill }: Props) {
+export default function OrderListTable({ rows, sort, onSort, selected, onToggle, onToggleAll, onView, onInvoice, onUpdateStatus, onPack, onRestore, onEditBill, onOpenOrder }: Props) {
   const rowMenu = useOrderRowMenu({ onView, onInvoice, onUpdateStatus, onPack, onEditBill });
 
   const allSelected = rows.length > 0 && rows.every(r => selected.has(r.id));
@@ -137,6 +139,8 @@ export default function OrderListTable({ rows, sort, onSort, selected, onToggle,
                   <span className="flex items-center gap-2">
                     <OrderStatusBadge order={statusInput(o)} />
                     {o.list.can_restore && <button type="button" onClick={e => { e.stopPropagation(); onRestore(o); }} aria-label={`กู้คืน ${no}`} className="h-10 text-theme-xs text-brand-500 hover:text-brand-600">↺ กู้คืน</button>}
+                    {o.list.merge && <MergeChip size={o.list.merge.group_size} />}
+                    {o.list.merged_into && <MergedLink into={o.list.merged_into} onOpen={onOpenOrder} />}
                     {o.list.edited && <span data-edited title="แอดมินแก้ไขบิล"><Badge size="sm" color="info">✎ แก้ไขแล้ว</Badge></span>}
                   </span>
                 </TableCell>

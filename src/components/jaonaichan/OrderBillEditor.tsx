@@ -6,6 +6,7 @@ import Button from "../ui/button/Button";
 import type { OrderDetailResponse, OrderDiscountType, OrderEditDryRun, OrderEditProduct, OrderEditRequest, OrderEditSaved } from "../../interfaces/order.jaonaichan";
 import { getOrderEditProducts, postOrderEditBill } from "../../services/jaonaichan";
 import { formatOrderNo } from "../../utils/orderNo";
+import { FromChip } from "./MergeChips";
 
 // Edit Bill (business-rules §5A): the drawer's edit mode — body + footer of the drawer, then a confirm dialog.
 // The page only shows numbers; the server checks everything again and computes the saved amounts (POST /orders/{id}/edit-bill).
@@ -22,6 +23,7 @@ interface Row {
   max: number | null;        // RTS stock limit; null = no limit
   origQty: number;           // 0 = added now
   origPrice: number | null;
+  from?: string | null;      // main order of a merge: the order this row came from ("+ จาก ORD-…")
 }
 
 interface Props {
@@ -63,6 +65,7 @@ export default function OrderBillEditor({ order, onCancel, onSaved }: Props) {
       max: rts && stock !== null ? Math.max(i.quantity, stock + taken) : null,   // = the server's limit
       origQty: i.quantity,
       origPrice: Number(i.unit_price),
+      from: i.from_order_no,
     };
   }), [order, ed, rts]);
 
@@ -187,12 +190,16 @@ export default function OrderBillEditor({ order, onCancel, onSaved }: Props) {
     }
   };
 
-  const label = rts && !bill2 ? "Bill" : ed.bill;
+  // main order of a merge: the pending bill is the merged one ("Bill 1 รวม · ค่าสินค้า"); the server's own name for it comes back with the dry run
+  const merge = order.detail!.merge ?? null;
+  const mergedLabel = merge ? order.detail!.bill_lines?.find(l => l.state === "pending" && l.order_id === order.id)?.label : undefined;
+  const label = mergedLabel ?? (rts && !bill2 ? "Bill" : ed.bill);
 
   return (
     <>
       <div className="custom-scrollbar min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:p-6" data-bill-editor={ed.mode}>
         <p className={NOTE_INFO}>✎ <b>โหมดแก้ไขบิล</b> · {label} (รอชำระ) · บันทึกแล้วลูกค้าจะเห็นและต้องชำระตามยอดใหม่ในหน้าบิลเดิม</p>
+        {merge && <p data-merge-edit-note className={NOTE_WARN}>ออเดอร์นี้รวมบิลจาก {merge.sources.map(s => s.no).join(", ")} · ส่วนที่แก้จะบวก/ลบเข้า <b>{label}</b> ที่ยังรอชำระ · บิลที่จ่ายแล้วไม่เปลี่ยน · ถ้ายกเลิกการรวมภายหลัง การแก้ไขนี้จะหาย (กลับเป็นข้อมูลก่อนรวม)</p>}
 
         {bill2 ? (
           <>
@@ -209,7 +216,7 @@ export default function OrderBillEditor({ order, onCancel, onSaved }: Props) {
               </ul>
             </section>
             <section aria-labelledby="edit-amounts" className="space-y-2">
-              <h3 id="edit-amounts" className="text-theme-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">ยอด BILL 2 · ค่าส่ง+นำเข้า</h3>
+              <h3 id="edit-amounts" className="text-theme-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">{merge ? `ยอด ${label}` : "ยอด BILL 2 · ค่าส่ง+นำเข้า"}</h3>
               <div className="space-y-3 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
                   <span className="text-gray-700 dark:text-gray-300">ยอดจาก Bill 2 Unit Prices</span>
@@ -245,6 +252,7 @@ export default function OrderBillEditor({ order, onCancel, onSaved }: Props) {
                               {r.max !== null && <> · <span className={over ? "font-medium text-error-600" : ""}>สต็อกใส่ได้สูงสุด {r.max}</span></>}
                               {!r.item_id && <> · <span className="text-success-600">เพิ่มใหม่</span></>}
                             </p>
+                            {r.from && <FromChip no={r.from} />}
                           </div>
                           <div className="flex w-full items-center gap-2 sm:w-auto">
                             <div className="flex shrink-0 items-center overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700">
@@ -336,7 +344,7 @@ export default function OrderBillEditor({ order, onCancel, onSaved }: Props) {
                 <Line k="ค่าสินค้า" v={baht(goods)} />
                 {disc > 0 && <Line k={`ส่วนลด${discType === "percent" ? ` ${fmt(dv)}%` : ""}${discNote.trim() ? ` · ${discNote.trim()}` : ""}`} v={baht(-disc)} cls="text-success-600 dark:text-success-400" />}
                 {hasShipping && <Line k="ค่าส่ง" v={baht(shipN)} />}
-                {(ed.other_fees ?? 0) !== 0 && <Line k="ค่าใช้จ่ายอื่น" v={baht(ed.other_fees ?? 0)} />}
+                {(ed.other_fees ?? 0) !== 0 && <Line k={merge ? "ปรับจากการรวมบิล" : "ค่าใช้จ่ายอื่น"} v={baht(ed.other_fees ?? 0)} />}
               </>
             )}
             {adjN !== 0 && <Line k={`ปรับยอด${reason.trim() ? ` · ${reason.trim()}` : ""}`} v={`${adjN > 0 ? "+" : ""}${baht(adjN)}`} />}
@@ -361,7 +369,7 @@ export default function OrderBillEditor({ order, onCancel, onSaved }: Props) {
               <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">บันทึกการแก้ไขบิล {formatOrderNo(order.id)}?</h3>
             </ModalHeader>
             <ModalBody className="space-y-4 text-sm text-gray-700 dark:text-gray-300" data-edit-confirm>
-              <p><b className="text-gray-800 dark:text-white/90">{order.customer.username || "—"}</b> · {label}</p>
+              <p><b className="text-gray-800 dark:text-white/90">{order.customer.username || "—"}</b> · {merge ? preview.bill : label}</p>
               <p><b className="text-gray-800 dark:text-white/90">ยอดทั้งหมด {baht(preview.new_total)}</b> ({preview.new_total > preview.old_total ? `เพิ่มขึ้น ${baht(r2(preview.new_total - preview.old_total))}` : preview.new_total < preview.old_total ? `ลดลง ${baht(r2(preview.old_total - preview.new_total))}` : "เท่าเดิม"})</p>
               <ul className="list-disc space-y-1 ps-5">{preview.changes.map(c => <li key={c}>{c}</li>)}</ul>
               <p className={NOTE_INFO}>ลูกค้าจะเห็นและต้องชำระ <b>{baht(preview.new_total)}</b> ในหน้าบิลเดิม · แอดมินแจ้งลูกค้าทาง LINE</p>

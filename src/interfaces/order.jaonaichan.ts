@@ -131,6 +131,9 @@ export interface OrderItem {
     discount: number
     variation: OrderItemVariation[]
     product: OrderItemProduct
+    /** main order of a merge: the order this item came from ("+ จาก ORD-…"); null for its own items */
+    from_order_id?: number | null
+    from_order_no?: string | null
 }
 
 // =============================================================================
@@ -193,6 +196,8 @@ export interface OrderListMeta {
     cancelled_at: string | null
     can_restore: boolean          // the "↺ กู้คืน" link next to a Cancelled status
     status_before_cancel: string | null // raw status a restore goes back to (only when can_restore)
+    merge?: OrderMergeInfo | null // main order of a merge (Merge Bills, card #67), else null
+    merged_into?: { id: number; no: string } | null // this order was merged into that one (status "merged")
     can_edit: boolean             // Edit Bill (business-rules §5A), decided by the server (POST /orders/{id}/edit-bill checks again)
     edit_block_reason: string | null // why not, for the disabled "✎ Edit Bill"
     edited: boolean               // the "✎ แก้ไขแล้ว" badge
@@ -218,8 +223,36 @@ export interface OrderExportResponse {
 // GET /orders/{id}
 // =============================================================================
 
-/** state of one bill as the server reads it (Orders_List_API::bill_state) */
-export type OrderBillState = 'paid' | 'verify' | 'pending' | 'draft' | 'none' | 'cancelled'
+/** state of one bill as the server reads it (Orders_List_API::bill_state); offset = a merged bill covered by shipping already paid ("หักแล้ว", not money paid) */
+export type OrderBillState = 'paid' | 'verify' | 'pending' | 'draft' | 'none' | 'cancelled' | 'offset'
+
+/** detail.merge / list.merge: the main order of a merge (Merge_Write_API::info) */
+export interface OrderMergeInfo {
+    group_size: number            // the main order + the orders merged into it
+    sources: { id: number; no: string }[]
+    merged_at: string
+    merged_by: string
+    unpaid_sum: number
+    duplicate_shipping: number    // positive = not charged twice, negative = shipping added after the merge
+    collect: number
+    refund: number
+    refund_due: number            // refund not yet recorded as paid back
+    refund_done_at: string | null
+    can_unmerge: boolean
+    unmerge_block_reason: string | null
+}
+
+/** one line of detail.bill_lines: every bill with its label, the ones a merge brought along too (Merge_Write_API::lines) */
+export interface OrderBillLine {
+    label: string
+    n: number
+    state: OrderBillState
+    amount: number
+    paid_at: string | null
+    note: string
+    order_id: number
+    slip: { order_id: number; bill: number } | null // where JaiPay keeps the slip: GET /slip/{order_id}/{bill}
+}
 
 /** The order drawer's summary line (business-rules §4): one coloured box */
 export type OrderSummaryBoxKind = 'due' | 'verify' | 'paid' | 'draft' | 'wait-bill2' | 'cancelled'
@@ -245,6 +278,10 @@ export interface OrderDetailMeta {
     outstanding: number
     box: { kind: OrderSummaryBoxKind; amount: number | null }
     history: OrderHistoryEntry[]  // newest first
+    bill_lines?: OrderBillLine[]
+    merge?: OrderMergeInfo | null
+    merged_into?: { id: number; no: string } | null
+    cancel_block_reason?: string | null // set on the main order of a merge
     can_cancel: boolean           // business-rules §5, decided by the server (POST /orders/{id}/cancel checks again)
     can_restore: boolean          // cancelled from this page, so the status before it is known
     status_before_cancel: string | null
@@ -531,3 +568,12 @@ export interface MergePreview {
 
 /** 400 / 404 */
 export interface MergeFailure { success: false; code: string; message: string }
+
+/**
+ * What POST /merge and POST /merge/{id}/unmerge came to. refused = the server answered and wrote nothing (400 · 404 · 409 blocked / changed / cannot_unmerge · 503 busy · 500 merge_failed);
+ * unknown = no readable answer (network error, timeout): the merge may or may not have happened.
+ */
+export type MergeWriteResult =
+    | { kind: 'done'; order: OrderDetailResponse & { warnings: OrderStockWarning[] } }
+    | { kind: 'refused'; code: string; message: string }
+    | { kind: 'unknown' }
