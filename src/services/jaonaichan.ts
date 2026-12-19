@@ -1,5 +1,5 @@
 import { apiFetch, apiRequest } from "../api/client";
-import { MergeCandidatesResponse, MergeFailure, MergePreview, OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderEditDryRun, OrderEditFailure, OrderEditProduct, OrderEditRequest, OrderEditSaved, OrderExportResponse, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
+import { MergeCandidatesResponse, MergeFailure, MergePreview, MergeWriteResult, OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderEditDryRun, OrderEditFailure, OrderEditProduct, OrderEditRequest, OrderEditSaved, OrderExportResponse, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderStockWarning, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
 import type { DashboardStats } from '../interfaces/dashboard.jaonaichan';
 import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../interfaces/profile.jaonaichan";
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
@@ -116,7 +116,7 @@ export interface GetProductsBulkByOrdersParams {
     perPage?: number;
 }
 
-export async function getBillSlipObjectUrl(orderId: number, bill: 1 | 2): Promise<string | null> {
+export async function getBillSlipObjectUrl(orderId: number, bill: number): Promise<string | null> {
     const res = await apiFetch(`/promptpay/v1/slip/${orderId}/${bill}`);
     if (!res.ok) return null;
     const blob = await res.blob();
@@ -178,6 +178,29 @@ export async function getMergeCandidates(q = ""): Promise<MergeCandidatesRespons
 /** What merging these orders would cost (business-rules §7.4). Nothing is written. A refusal is { success: false, code, message } (400 / 404). */
 export async function postMergePreview(orderIds: number[], targetId?: number): Promise<MergePreview | MergeFailure> {
     return apiRequest(`/jaonaichan/v1/merge/preview`, { method: "POST", body: JSON.stringify({ order_ids: orderIds, ...(targetId ? { target_id: targetId } : {}) }) });
+}
+
+const MERGE_WRITE_TIMEOUT_MS = 60_000;
+
+// POST /merge and /merge/{id}/unmerge: apiRequest hands back any JSON body, so the body decides (an order = done · { code, message } = the server refused, nothing written).
+// A network error, a timeout or a body that is not JSON (a gateway page) means the result is unknown — the caller must not say "failed".
+async function writeMerge(endpoint: string, body?: object): Promise<MergeWriteResult> {
+    try {
+        const res = await apiRequest<Partial<OrderDetailResponse & { warnings: OrderStockWarning[]; code: string; message: string }>>(endpoint, { method: "POST", body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(MERGE_WRITE_TIMEOUT_MS) });
+        if (res && typeof res === "object" && "id" in res) return { kind: "done", order: res as OrderDetailResponse & { warnings: OrderStockWarning[] } };
+        if (res && typeof res.message === "string") return { kind: "refused", code: String(res.code ?? ""), message: res.message };
+    } catch { /* fall through */ }
+    return { kind: "unknown" };
+}
+
+/** Merge these orders into targetId. expectedNet = collect − refund as the confirm dialog showed it; the server answers 409 "changed" when it is not the same now. */
+export function postMerge(orderIds: number[], targetId: number, expectedNet: number): Promise<MergeWriteResult> {
+    return writeMerge("/jaonaichan/v1/merge", { order_ids: orderIds, target_id: targetId, expected_net: expectedNet });
+}
+
+/** Undo the merge of this main order (business-rules §7.6). */
+export function postUnmerge(mainOrderId: number): Promise<MergeWriteResult> {
+    return writeMerge(`/jaonaichan/v1/merge/${mainOrderId}/unmerge`);
 }
 
 /** Edit Bill (business-rules §5A). dry_run → what would change; else the saved order. A refusal is { success: false, code, message } (400 / 409). */

@@ -37,6 +37,7 @@ import BottomSheet from "../../components/ui/bottom-sheet/BottomSheet";
 import { PER_PAGE_OPTIONS, useOrderList } from "../../hooks/jaonaichan/useOrderList";
 import { useMergeCandidates } from "../../hooks/jaonaichan/useMergeCandidates";
 import MergeBillsTab from "../../components/jaonaichan/MergeBillsTab";
+import UnmergeDialog, { UnmergeTarget } from "../../components/jaonaichan/UnmergeDialog";
 import { useManageProducts } from "../../hooks/jaonaichan/useManageProducts";
 import { useOrderModals } from "../../hooks/jaonaichan/useOrderModals";
 import BillPreviewTable from "../../components/jaonaichan/BillPreviewTable";
@@ -194,6 +195,10 @@ export default function Order() {
     id: o.id, username: o.customer.username ?? "", type: typeLabel(o.is_rts, o.list.round), total: o.list.total_amount, paid: o.list.paid_amount,
     restoreTo: o.list.status_before_cancel ? getOrderStatusDisplay({ ...statusInput(o), status: o.list.status_before_cancel }).text : undefined,
   } });
+  // Merge Bills (card #67): one confirm dialog for the main order's drawer; a merge or an unmerge reloads the list, the tab and the open drawer
+  const [unmerge, setUnmerge] = useState<UnmergeTarget | null>(null);
+  const merged = (message: string) => { handleSaved(); setEditOnOpen(false); setDrawerReload(n => n + 1); setToast(message); };
+  const openOrder = (id: number) => { getOrder(id).then((order: OrderIF) => { setEditOnOpen(false); handleViewMore(order); }).catch(() => {/* silent, like ?orderId= */}); };
   const billDone = (action: OrderBillAction, id: number) => {
     handleSaved();                          // row, tab counts (and the Merge Bills customers)
     setEditOnOpen(false);                   // a reload after cancel / restore must not reopen edit mode
@@ -363,7 +368,9 @@ export default function Order() {
               loadError={merge.loadError}
               searching={list.q !== ""}
               onRetry={merge.reload}
-              onView={id => { getOrder(id).then((order: OrderIF) => { setEditOnOpen(false); handleViewMore(order); }).catch(() => {/* silent, like ?orderId= */}); }}
+              onView={openOrder}
+              onMerged={o => merged(`รวมบิลสำเร็จ → ${formatOrderNo(o.id)}${Number(o.detail?.merge?.collect) > 0 ? " · ส่งลิงก์บิลให้ลูกค้าทาง LINE" : ""}`)}
+              onStale={handleSaved}
             />
           </>
         ) : (
@@ -452,6 +459,7 @@ export default function Order() {
                     onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
                     onRestore={restoreFromRow}
                     onEditBill={o => { setEditOnOpen(true); handleViewMore(o); }}
+                    onOpenOrder={openOrder}
                   />
                 ) : (
                   <OrderListCards
@@ -462,6 +470,7 @@ export default function Order() {
                     onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
                     onRestore={restoreFromRow}
                     onEditBill={o => { setEditOnOpen(true); handleViewMore(o); }}
+                    onOpenOrder={openOrder}
                   />
                 )}
               </div>
@@ -493,7 +502,7 @@ export default function Order() {
       </section>
 
       {/* above the order drawer (z-99999), so a cancel / restore made in the drawer is confirmed where the admin is looking */}
-      {toast && <div className="relative z-100000"><Toast message={toast} onHide={() => setToast("")} /></div>}
+      {toast && <div className="relative z-100000"><Toast message={toast} ms={toast.includes("LINE") ? 6000 : undefined} onHide={() => setToast("")} /></div>}
       <AlertModal isOpen={exportFailed} onClose={() => setExportFailed(false)} variant="error" message="ส่งออกไม่สำเร็จ กรุณาลองใหม่" />
 
       {/* Modal Manage Orders */}
@@ -886,9 +895,17 @@ export default function Order() {
         onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
         onCancelBill={target => setBillAction({ action: "cancel", target })}
         onRestoreBill={target => setBillAction({ action: "restore", target })}
+        onUnmerge={setUnmerge}
+        onOpenOrder={openOrder}
         reloadKey={drawerReload}
         editOnOpen={editOnOpen}
         onEditSaved={o => { setEditOnOpen(false); handleSaved(); setToast(`แก้ไขบิล ${formatOrderNo(o.id)} แล้ว`); }}
+      />
+      <UnmergeDialog
+        target={unmerge}
+        onClose={() => setUnmerge(null)}
+        onStale={() => { handleSaved(); setDrawerReload(n => n + 1); }}
+        onDone={() => { setUnmerge(null); merged("ยกเลิกการรวมแล้ว"); }}
       />
       <OrderBillDialog
         action={billAction?.action ?? null}

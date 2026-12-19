@@ -66,6 +66,7 @@ export const STATUS_DISPLAY_GROUPS: Record<string, OrderStatusDetail> = {
   "shipped":            { color: "success", text: "Shipped" },
   "completed":          { color: "success", text: "Completed" },
   "cancelled":          { color: "light",   text: "Cancelled" },
+  "merged":             { color: "light",   text: "Merged" },   // merged into another order (card #67); only in All
 };
 
 export interface OrderStatusDisplay extends OrderStatusDetail {
