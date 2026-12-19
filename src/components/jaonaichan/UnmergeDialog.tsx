@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
 import { Modal } from "../ui/modal";
 import { ModalBody, ModalFooter, ModalHeader, ModalPanel } from "../ui/modal/ModalSections";
 import Button from "../ui/button/Button";
 import type { OrderDetailResponse } from "../../interfaces/order.jaonaichan";
 import { postUnmerge } from "../../services/jaonaichan";
+import { useMergeWrite } from "../../hooks/jaonaichan/useMergeWrite";
 import { formatOrderNo } from "../../utils/orderNo";
 import { RED_BUTTON } from "./OrderBillDialog";
 
@@ -25,35 +25,14 @@ interface Props {
 
 // The system's own confirm dialog for ยกเลิกการรวมบิล (business-rules §7.6, never window.confirm), opened from the main order's drawer.
 export default function UnmergeDialog({ target, onClose, onDone, onStale }: Props) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [stale, setStale] = useState(false);   // the answer is known (refused) or unknown: asking again would not help
-  const sending = useRef(false);               // a second click before React redraws must not send a second request
-
-  useEffect(() => { if (target) { setBusy(false); setError(""); setStale(false); sending.current = false; } }, [target]);
+  // busy / merge_failed: nothing was written, try again
+  const write = useMergeWrite(target, { staleCodes: ["cannot_unmerge", "not_found"], unknownMessage: "ยังไม่ทราบว่ายกเลิกการรวมสำเร็จหรือไม่ (ไม่ได้รับคำตอบจากเซิร์ฟเวอร์) — ปิดหน้าต่างนี้แล้วตรวจออเดอร์อีกครั้ง", onDone, onStale });
+  const { busy, error, stale } = write;
 
   if (!target) return null;
   const main = formatOrderNo(target.id);
-  const close = () => { if (!sending.current) onClose(); };
-
-  const confirm = async () => {
-    if (sending.current || stale) return;
-    sending.current = true;
-    setBusy(true);
-    setError("");
-    const res = await postUnmerge(target.id);
-    sending.current = false;
-    setBusy(false);
-    if (res.kind === "done") { onDone(res.order); return; }
-    if (res.kind === "unknown") {
-      setError("ยังไม่ทราบว่ายกเลิกการรวมสำเร็จหรือไม่ (ไม่ได้รับคำตอบจากเซิร์ฟเวอร์) — ปิดหน้าต่างนี้แล้วตรวจออเดอร์อีกครั้ง");
-      setStale(true);
-      onStale();
-      return;
-    }
-    setError(res.message);
-    if (res.code === "cannot_unmerge" || res.code === "not_found") { setStale(true); onStale(); }   // busy / merge_failed: nothing was written, try again
-  };
+  const close = () => write.close(onClose);
+  const confirm = () => write.confirm(() => postUnmerge(target.id));
 
   return (
     <Modal isOpen onClose={close} className="m-4 w-full max-w-lg">

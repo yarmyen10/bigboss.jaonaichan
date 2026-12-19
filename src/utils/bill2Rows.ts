@@ -76,8 +76,9 @@ export function toLines(items: OrderProductsBulkItem[], orders: Order[]): Bill2L
     return lines;
 }
 
-/** an order whose Bill 2 the customer has already submitted/paid is frozen — it must never be re-priced from this page */
-export const isEditable = (o: Order) => o.bill2.status === 'draft' || o.bill2.status === 'pending';
+/** an order whose Bill 2 the customer has already submitted/paid is frozen — it must never be re-priced from this page;
+ *  nor one whose Bill 2 is a merge's bill (its amount is changed in Edit Bill on Order Management). merged undefined (older server) = false. */
+export const isEditable = (o: Order) => (o.bill2.status === 'draft' || o.bill2.status === 'pending') && o.bill2.merged !== true;
 /** published = customers can see it (batch id set and not a draft) */
 export const isPublished = (o: Order) => !!o.bill2.unit_prices_id && o.bill2.status !== 'draft';
 

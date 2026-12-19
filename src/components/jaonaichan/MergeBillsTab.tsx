@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
-import type { MergeCustomer, MergeOrderRow, MergePreview, OrderDetailResponse } from "../../interfaces/order.jaonaichan";
+import type { MergeCustomer, MergeHistoryOrder, MergeOrderRow, MergePreview, OrderDetailResponse } from "../../interfaces/order.jaonaichan";
 import { ORDER_STATUS_DETAILS, STATUS_DISPLAY_GROUPS, STATUS_PROGRESS_COLOR } from "../../config/orderStatus.jaonaichan";
 import { postMergePreview } from "../../services/jaonaichan";
 import { useMinWidth } from "../../hooks/useMinWidth";
@@ -18,7 +18,7 @@ const baht = (n: number) => `฿${Number(n).toLocaleString()}`;
 const GROUP_BY_TEXT = new Map(Object.values(STATUS_DISPLAY_GROUPS).map(g => [g.text, g]));
 const statusOf = (label: string) => GROUP_BY_TEXT.get(label) ?? ORDER_STATUS_DETAILS[label] ?? { color: "light" as const, text: label };
 
-function StatusBadge({ o }: { o: MergeOrderRow }) {
+function StatusBadge({ o }: { o: { label: string } }) {
   const d = statusOf(o.label);
   return <Badge size="sm" color={d.color}>{d.text}</Badge>;
 }
@@ -166,6 +166,86 @@ function CustomerOrders({ customer, selected, onToggle, onView, onOpen, wide }: 
   );
 }
 
+// เก็บเพิ่ม / โอนคืน: the amount still open is emphasised (prototype .owe), a settled one gets a tick, none is a dash
+function Settled({ amount, done, doneText }: { amount: number; done: boolean; doneText: string }) {
+  if (amount <= 0) return <>—</>;
+  if (!done) return <span className="font-semibold text-warning-700 dark:text-warning-400">{baht(amount)}</span>;
+  return <span><span aria-hidden="true">✓ </span>{baht(amount)}<span className="sr-only"> {doneText}</span></span>;
+}
+
+interface HistoryProps {
+  orders: MergeHistoryOrder[];
+  isLoading: boolean;
+  loadError: boolean;
+  searching: boolean;
+  wide: boolean;
+  onRetry: () => void;
+  onView: (orderId: number) => void;
+}
+
+const historyView = (o: MergeHistoryOrder, onView: (id: number) => void) => (
+  <button type="button" aria-label={`ดู ${o.no}`} onClick={e => { e.stopPropagation(); onView(o.id); }} className="inline-flex h-10 items-center font-semibold text-gray-800 hover:text-brand-500 dark:text-white/90">{o.no}</button>
+);
+
+// รวมแล้ว: the main orders whose merge is still in force (GET /merge/history). A row opens the order drawer.
+function MergeHistory({ orders, isLoading, loadError, searching, wide, onRetry, onView }: HistoryProps) {
+  if (loadError) return (
+    <div className="px-4 py-12 text-center sm:px-6">
+      <p className="mb-4 text-sm text-error-600">โหลดประวัติการรวมบิลไม่สำเร็จ</p>
+      <Button size="sm" onClick={onRetry}>ลองใหม่</Button>
+    </div>
+  );
+  if (isLoading && orders.length === 0) return <p className="py-12 text-center text-sm text-gray-400">กำลังโหลด…</p>;
+  if (orders.length === 0) return (
+    <div className="px-4 py-12 text-center sm:px-6">
+      <p className="font-semibold text-gray-800 dark:text-white/90">{searching ? "ไม่พบการรวมบิลที่ตรงกับคำค้นหา" : "ยังไม่มีการรวมบิล"}</p>
+    </div>
+  );
+  const sources = (o: MergeHistoryOrder) => o.sources.map(s => s.no).join(", ");
+  return wide ? (
+    <div aria-busy={isLoading} className={`relative w-0 min-w-full overflow-x-auto ${isLoading ? "opacity-60" : ""}`}>
+      <Table>
+        <TableHeader className="border-y border-gray-100 dark:border-white/[0.05]">
+          <TableRow>
+            {["Order no.", "Customer", "รวมจาก", "Status"].map(h => <TableCell isHeader key={h} className={TH}>{h}</TableCell>)}
+            {["เก็บเพิ่ม", "โอนคืน"].map(h => <TableCell isHeader key={h} className={`${TH} text-end`}>{h}</TableCell>)}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {orders.map(o => (
+            <TableRow key={o.id} onClick={() => onView(o.id)} className="cursor-pointer border-b border-gray-100 hover:bg-gray-50 dark:border-white/[0.05] dark:text-gray-300 dark:hover:bg-white/[0.02]">
+              <TableCell className={TD}><span className="inline-flex items-center gap-2">{historyView(o, onView)}<TypeChip rts={o.rts} round={o.round} /></span></TableCell>
+              <TableCell className={`${TD} font-semibold text-gray-800 dark:text-white/90`}><span title={o.name || undefined}>{o.username || "—"}</span></TableCell>
+              <TableCell className={TD}>{sources(o)}</TableCell>
+              <TableCell className={TD}><StatusBadge o={o} /></TableCell>
+              <TableCell className={`${TD} text-end`}><Settled amount={o.collect} done={o.collect_paid} doneText="จ่ายแล้ว" /></TableCell>
+              <TableCell className={`${TD} text-end`}><Settled amount={o.refund} done={!!o.refund_done_at} doneText="โอนคืนแล้ว" /></TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  ) : (
+    <ul aria-busy={isLoading} className={`divide-y divide-gray-100 border-t border-gray-100 dark:divide-white/[0.05] dark:border-white/[0.05] ${isLoading ? "opacity-60" : ""}`}>
+      {orders.map(o => (
+        <li key={o.id} data-merge-history={o.id} onClick={() => onView(o.id)} className="cursor-pointer space-y-2 px-4 py-3 hover:bg-gray-50 dark:hover:bg-white/[0.02] sm:px-6">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex flex-wrap items-center gap-x-2">{historyView(o, onView)}<TypeChip rts={o.rts} round={o.round} /></span>
+            <span className="shrink-0"><StatusBadge o={o} /></span>
+          </div>
+          <p className="text-theme-xs text-gray-500 dark:text-gray-400">
+            <span title={o.name || undefined} className="font-semibold text-gray-800 dark:text-white/90">{o.username || "—"}</span> · รวมจาก {sources(o)}
+          </p>
+          <dl className="grid grid-cols-2 gap-x-4 text-theme-sm text-gray-800 dark:text-white/90">
+            <div><dt className="text-theme-xs text-gray-500 dark:text-gray-400">เก็บเพิ่ม</dt><dd><Settled amount={o.collect} done={o.collect_paid} doneText="จ่ายแล้ว" /></dd></div>
+            <div><dt className="text-theme-xs text-gray-500 dark:text-gray-400">โอนคืน</dt><dd><Settled amount={o.refund} done={!!o.refund_done_at} doneText="โอนคืนแล้ว" /></dd></div>
+          </dl>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 interface Props {
   customers: MergeCustomer[];
   count: number | null;
@@ -173,14 +253,16 @@ interface Props {
   loadError: boolean;
   searching: boolean;                 // a search text is on: the empty state says "not found" instead of "none yet"
   onRetry: () => void;
+  history: { orders: MergeHistoryOrder[]; count: number | null; isLoading: boolean; loadError: boolean; reload: () => void };   // รวมแล้ว (round 4)
   onView: (orderId: number) => void;  // opens the order drawer
   onMerged: (order: OrderDetailResponse) => void;  // a merge was written: the page shows the toast and reloads the list + this tab
   onStale: () => void;                // a refusal or an unknown result: the page reloads the list + this tab
 }
 
 // The 🔗 Merge Bills tab (card #67, business-rules §7.7): who can merge, the preview in the confirm dialog, and the confirm itself.
-export default function MergeBillsTab({ customers, count, isLoading, loadError, searching, onRetry, onView, onMerged, onStale }: Props) {
+export default function MergeBillsTab({ customers, count, isLoading, loadError, searching, onRetry, history, onView, onMerged, onStale }: Props) {
   const isLg = useMinWidth(1024);   // ADR rule 10: table from lg, cards below
+  const [sub, setSub] = useState<"can" | "done">("can");
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirm, setConfirm] = useState<{ customer: MergeCustomer; ids: number[]; preview: MergePreview } | null>(null);
@@ -201,16 +283,22 @@ export default function MergeBillsTab({ customers, count, isLoading, loadError, 
     <div>
       <div className="space-y-3 p-4 sm:p-6">
         <div role="tablist" aria-label="รวมบิล" className="inline-flex rounded-xl bg-gray-100 p-1 dark:bg-white/5">
-          <button type="button" role="tab" aria-selected className="h-10 rounded-lg bg-white px-4 text-sm font-medium text-gray-800 shadow-theme-xs dark:bg-gray-800 dark:text-white/90">รวมได้{count !== null ? ` (${count})` : ""}</button>
-          {/* รวมแล้ว (history) arrives with round 4: no endpoint yet */}
-          <button type="button" role="tab" aria-selected={false} disabled title="เปิดใช้ในรอบถัดไป" className="h-10 cursor-not-allowed rounded-lg px-4 text-sm text-gray-500 opacity-60 dark:text-gray-400">รวมแล้ว</button>
+          {([["can", "รวมได้", count], ["done", "รวมแล้ว", history.count]] as const).map(([key, label, n]) => (
+            <button key={key} type="button" role="tab" id={`merge-sub-${key}`} aria-selected={sub === key} aria-controls="merge-sub-panel" onClick={() => setSub(key)}
+              className={`h-10 rounded-lg px-4 text-sm ${sub === key ? "bg-white font-medium text-gray-800 shadow-theme-xs dark:bg-gray-800 dark:text-white/90" : "text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"}`}>
+              {label}{n !== null ? ` (${n})` : ""}
+            </button>
+          ))}
         </div>
-        <p className="text-sm text-gray-600 dark:text-gray-400">
+        {sub === "can" && <p className="text-sm text-gray-600 dark:text-gray-400">
           กดที่แถวลูกค้าเพื่อขยาย ติ๊กออเดอร์แล้วกด "รวมบิล" · เงื่อนไข: Username เดียวกัน · ยังไม่ Packed · <b className="text-gray-700 dark:text-gray-300">RTS+RTS</b> / <b className="text-gray-700 dark:text-gray-300">Bill 1+Bill 1</b> / <b className="text-gray-700 dark:text-gray-300">Bill 2+Bill 2</b> / <b className="text-gray-700 dark:text-gray-300">Bill 2+RTS (จ่ายแล้ว)</b> · Pre-order ต้องรอบเดียวกัน
-        </p>
+        </p>}
       </div>
 
-      {loadError ? (
+      <div role="tabpanel" id="merge-sub-panel" aria-labelledby={`merge-sub-${sub}`}>
+      {sub === "done" ? (
+        <MergeHistory orders={history.orders} isLoading={history.isLoading} loadError={history.loadError} searching={searching} wide={isLg} onRetry={history.reload} onView={onView} />
+      ) : loadError ? (
         <div className="px-4 py-12 text-center sm:px-6">
           <p className="mb-4 text-sm text-error-600">โหลดรายการรวมบิลไม่สำเร็จ</p>
           <Button size="sm" onClick={onRetry}>ลองใหม่</Button>
@@ -284,6 +372,7 @@ export default function MergeBillsTab({ customers, count, isLoading, loadError, 
           })}
         </ul>
       )}
+      </div>
 
       {confirm && <MergeConfirmDialog customer={confirm.customer} ids={confirm.ids} initial={confirm.preview} onClose={() => setConfirm(null)} onStale={onStale} onDone={order => { setSelected(prev => { const next = new Set(prev); confirm.ids.forEach(id => next.delete(id)); return next; }); setConfirm(null); onMerged(order); }} />}
     </div>
