@@ -11,6 +11,7 @@ import { fmtDate, TypeChip } from "./OrderListTable";
 import MergeConfirmDialog, { MERGE_BUTTON } from "./MergeConfirmDialog";
 
 const TH = "px-3 py-3 text-start text-theme-xs font-medium whitespace-nowrap text-gray-500 dark:text-gray-400";
+const TH_END = TH.replace("text-start", "text-end");   // both classes together: text-start wins
 const TD = "px-3 py-3 text-theme-sm whitespace-nowrap";
 const baht = (n: number) => `฿${Number(n).toLocaleString()}`;
 
@@ -103,7 +104,7 @@ function CustomerOrders({ customer, selected, onToggle, onView, onOpen, wide }: 
               <TableRow>
                 <TableCell isHeader className={`${TH} w-10`}><span className="sr-only">เลือก</span></TableCell>
                 {["Order no.", "Type", "Date", "Status"].map(h => <TableCell isHeader key={h} className={TH}>{h}</TableCell>)}
-                <TableCell isHeader className={`${TH} text-end`}>Total</TableCell>
+                <TableCell isHeader className={TH_END}>Total</TableCell>
                 <TableCell isHeader className={TH}>Progress</TableCell>
               </TableRow>
             </TableHeader>
@@ -208,7 +209,7 @@ function MergeHistory({ orders, isLoading, loadError, searching, wide, onRetry, 
         <TableHeader className="border-y border-gray-100 dark:border-white/[0.05]">
           <TableRow>
             {["Order no.", "Customer", "รวมจาก", "Status"].map(h => <TableCell isHeader key={h} className={TH}>{h}</TableCell>)}
-            {["เก็บเพิ่ม", "โอนคืน"].map(h => <TableCell isHeader key={h} className={`${TH} text-end`}>{h}</TableCell>)}
+            {["เก็บเพิ่ม", "โอนคืน"].map(h => <TableCell isHeader key={h} className={TH_END}>{h}</TableCell>)}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -317,9 +318,9 @@ export default function MergeBillsTab({ customers, count, isLoading, loadError, 
                 <TableCell isHeader className={`${TH} w-10`}><span className="sr-only">ขยาย</span></TableCell>
                 <TableCell isHeader className={TH}>Customer</TableCell>
                 <TableCell isHeader className={TH}>ชื่อ</TableCell>
-                <TableCell isHeader className={`${TH} text-end`}>ออเดอร์</TableCell>
-                <TableCell isHeader className={`${TH} text-end`}>รวมได้</TableCell>
-                <TableCell isHeader className={`${TH} text-end`}>ค้างชำระ</TableCell>
+                <TableCell isHeader className={TH_END}>ออเดอร์</TableCell>
+                <TableCell isHeader className={TH_END}>รวมได้</TableCell>
+                <TableCell isHeader className={TH_END}>ค้างชำระ</TableCell>
               </TableRow>
             </TableHeader>
             <TableBody>
