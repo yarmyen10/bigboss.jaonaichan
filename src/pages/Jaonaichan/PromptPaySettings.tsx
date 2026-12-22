@@ -60,8 +60,8 @@ export default function PromptPaySettings() {
 
     return (
         <>
-            <PageMeta title="PromptPay QR Settings | Bigboss" description="Configure PromptPay phone number and SlipOK API key" />
-            <PageBreadcrumb pageTitle="PromptPay QR Settings" />
+            <PageMeta title="JaiPay | Bigboss" description="Configure PromptPay phone number and SlipOK API key" />
+            <PageBreadcrumb pageTitle="JaiPay" />
             <CardFrame isLoading={isLoading}>
                 <div className="rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03] lg:p-6">
                     <h4 className="mb-1 text-base font-semibold text-gray-800 dark:text-white/90">
