@@ -17,6 +17,8 @@ import {
 
 type Field = "extraItems" | "extraShip" | "china" | "importFee";
 type Edits = Record<string, Partial<Record<Field, string>>>;
+// what ↻ stores: "follow the default of whatever scope is shown" — a typed number would stay frozen when the Member (so the qty) changes
+const DEFAULT = "default";
 
 const FIELD_LABEL: Record<Field, string> = { extraItems: "Extra Items", extraShip: "Extra Ship", china: "China Ship", importFee: "Import Fee" };
 const fmt = (n: number) => n.toLocaleString("th-TH", { maximumFractionDigits: 2 });
@@ -228,7 +230,7 @@ export default function Bill2UnitPrices() {
   const anyPublished = scopeOrders.some(isPublished);
 
   // ── row values ──
-  const raw = (g: Bill2Group, f: Field) => edits[g.key]?.[f] ?? String((baselines.get(g.key) as RowBaseline)[f]);
+  const raw = (g: Bill2Group, f: Field) => { const e = edits[g.key]?.[f]; return e === DEFAULT ? String(def(g, f as "china" | "importFee")) : e ?? String((baselines.get(g.key) as RowBaseline)[f]); };
   const num = (g: Bill2Group, f: Field) => { const x = parseFloat(raw(g, f)); return Number.isFinite(x) ? x : 0; };
   const def = (g: Bill2Group, f: "china" | "importFee") => { const b = baselines.get(g.key) as RowBaseline; return f === "china" ? b.defaultChina : b.defaultImport; };
   const isManual = (g: Bill2Group, f: "china" | "importFee") => raw(g, f) !== "" && Math.abs(num(g, f) - def(g, f)) > 0.004;
@@ -276,7 +278,7 @@ export default function Bill2UnitPrices() {
   const resetAll = () => {
     setEdits(e => {
       const n: Edits = { ...e };
-      for (const g of groups) n[g.key] = { ...n[g.key], china: String(def(g, "china")), importFee: String(def(g, "importFee")) };
+      for (const g of groups) n[g.key] = { ...n[g.key], china: DEFAULT, importFee: DEFAULT };
       return n;
     });
     setInvalid(new Set());
@@ -491,7 +493,7 @@ export default function Bill2UnitPrices() {
                                     type="button"
                                     aria-label={`รีเซ็ต ${g.productCode} ${FIELD_LABEL[f]} เป็นค่า default (${d})`}
                                     title={`Reset to default (${d})`}
-                                    onClick={() => setField(g.key, f, String(d))}
+                                    onClick={() => setField(g.key, f, DEFAULT)}
                                     className="flex h-6 w-6 items-center justify-center rounded text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
                                   >↻</button>
                                 </>
