@@ -1,4 +1,4 @@
-import { type ReactNode, useMemo, useState } from "react";
+import { lazy, type ReactNode, Suspense, useMemo, useState } from "react";
 import PageHeader from "../../components/common/PageHeader";
 import PageMeta from "../../components/common/PageMeta";
 import PageSpinner from "../../components/common/PageSpinner";
@@ -16,6 +16,9 @@ import { fieldText, lineKey, type PoFieldState, usePurchaseOrder } from "../../h
 import { useMinWidth } from "../../hooks/useMinWidth";
 import { ChevronDownIcon, CopyIcon, SearchOneIcon } from "../../icons";
 import type { PoEdit, PoLine, PoOrphan, PoScope } from "../../interfaces/purchase-order.jaonaichan";
+import PoTabs, { type PoTab } from "../../components/jaonaichan/PoTabs";
+
+const PurchaseOrderExport = lazy(() => import("./PurchaseOrderExport"));   // tab 2 (document + export) is fetched when it is opened
 
 // Trello "Inventory > Purchase Order": what the customers of a round really ordered, and how many the admin orders from each shop (entered per option, confirmed per option / product / shop).
 // The PO document + export is phase 3.
@@ -240,6 +243,7 @@ export default function PurchaseOrder() {
   const [unlocking, setUnlocking] = useState(false);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
+  const [page, setPage] = useState<PoTab>("orders");   // the PO tab keeps this page's round
   const wide = useMinWidth(1024);   // ADR rule 10: table from lg, cards below; only one of them, each has the inputs
   const { data, isLoading, loadError, reload, field, save, setFailed, clearField, setConfirmed } = usePurchaseOrder(round);
 
@@ -348,7 +352,8 @@ export default function PurchaseOrder() {
         }
       />
 
-      <div className="space-y-6">
+      <PoTabs tab={page} onChange={setPage} />
+      <div className={page === "orders" ? "space-y-6" : "hidden"}>
         <section aria-label="ตัวกรอง" className="grid grid-cols-1 gap-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03] sm:grid-cols-2 sm:p-6 lg:flex lg:items-end">
           <SearchBox id="po-code" label="Product Code" value={code} placeholder="เช่น JNC24-01" onChange={setCode} />
           <SearchBox id="po-name" label="Product Name" value={name} placeholder="ชื่อสินค้า หรือ รสชาติ" onChange={setName} />
@@ -538,6 +543,9 @@ export default function PurchaseOrder() {
       />
       {unlocking && <PageSpinner />}
 
+      {page === "export" && (ready
+        ? <Suspense fallback={<p className="py-12 text-center text-sm text-gray-400">กำลังโหลด…</p>}><PurchaseOrderExport key={String(data.round)} lines={lines} roundKey={String(data.round)} roundLabel={(data.round === "ready" ? data.ready?.name : data.rounds.find(r => r.id === data.round)?.name) ?? ""} /></Suspense>
+        : <p className="py-12 text-center text-sm text-gray-400">{loadError ? "โหลดข้อมูลไม่สำเร็จ" : "กำลังโหลด…"}</p>)}
       {toast && <Toast message={toast} onHide={() => setToast("")} />}
       <AlertModal isOpen={error !== ""} onClose={() => setError("")} variant="error" message={error} />
     </>
