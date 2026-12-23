@@ -28,7 +28,7 @@ const TAGS_MAX = 30;
 const TAG_MAX = 60;
 /** the same rules as the server (read_input), so the answer comes before the round trip */
 const PRICE_RE = /^\d{1,8}(\.\d{1,4})?$/;
-const QTY_RE = /^-?\d{1,9}$/;
+const QTY_RE = /^\d{1,9}$/;
 const PRICE_MSG = "ราคาต้องเป็นตัวเลข ไม่ติดลบ (ไม่ใส่คอมมา)";
 const SKU_TAKEN = "รหัสสินค้านี้ถูกใช้งานแล้ว กรุณาใช้รหัสอื่น";
 const PET_LABEL: Record<PetType, string> = { cat: "แมว", dog: "หมา", both: "หมาและแมว" };
@@ -99,7 +99,7 @@ function validate(f: Form, publish: boolean, skuTaken: boolean, o: ProductOption
   if (regular && !PRICE_RE.test(regular)) e.regularPrice = PRICE_MSG;
   if (sale && !PRICE_RE.test(sale)) e.salePrice = PRICE_MSG;
   else if (sale && !e.regularPrice && Number(sale) >= Number(regular || 0)) e.salePrice = "ราคาลดต้องน้อยกว่าราคาปกติ (กรอกราคาปกติก่อน)";   // WooCommerce would quietly drop it
-  if (f.stockManaged && qty && !QTY_RE.test(qty)) e.stockQty = "จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม";
+  if (f.stockManaged && qty && !QTY_RE.test(qty)) e.stockQty = "จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม ไม่ติดลบ";
   if (publish) {
     if (!regular) e.regularPrice ??= "กรุณากรอก Regular price";
     if (f.stockManaged && !qty) e.stockQty ??= "กรุณากรอกจำนวนคงเหลือ";
@@ -118,7 +118,7 @@ function variationErrors(f: Form, publish: boolean): Errors {
   else if (typed.some(a => /[|<>]/.test(a.name + a.values.join("")))) e.attributes = "ห้ามใช้เครื่องหมาย | < > ในชื่อหรือค่า";
   if (new Set(rows.map(r => comboKey(r.combo, complete))).size !== rows.length) e.variations = "มีตัวเลือกซ้ำกัน";
   else if (rows.some(r => r.price.trim() && !PRICE_RE.test(r.price.trim()))) e.variations = PRICE_MSG;
-  else if (f.stockManaged && rows.some(r => r.qty.trim() && !QTY_RE.test(r.qty.trim()))) e.variations = "จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม";
+  else if (f.stockManaged && rows.some(r => r.qty.trim() && !QTY_RE.test(r.qty.trim()))) e.variations = "จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม ไม่ติดลบ";
   if (publish) {
     const onSale = rows.filter(r => r.enabled && r.price.trim());
     if (!complete.length) e.attributes ??= "กรุณาเพิ่ม Attribute อย่างน้อย 1 รายการพร้อม Value";
