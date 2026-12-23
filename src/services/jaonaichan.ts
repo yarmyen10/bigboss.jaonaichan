@@ -7,6 +7,7 @@ import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse }
 import type {
     ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductRestoreResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
 } from "../interfaces/product.jaonaichan";
+import type { PoLinesResponse } from "../interfaces/purchase-order.jaonaichan";
 import type { ProductSettings, RoundInput, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag, TagMerged } from "../interfaces/product-settings.jaonaichan";
 
 export interface GetOrdersParams {
@@ -707,6 +708,12 @@ export async function uploadProductImage(file: File): Promise<ProductUploadRespo
     body.append('file', file);
     const res = await apiFetch('/jaonaichan/v1/products/upload', { method: 'POST', body });
     return res.json();
+}
+
+// Purchase Order
+/** `round` = a round's category id, "ready", or "" for the newest round */
+export async function getPoLines(round: string): Promise<PoLinesResponse> {
+    return apiRequest(`/jaonaichan/v1/po/lines${round ? `?round=${round}` : ''}`);
 }
 
 // Product settings (rounds, tags, Ready to ship). A refusal comes back as WordPress's error body, not as a thrown error: check "success" in the answer.
