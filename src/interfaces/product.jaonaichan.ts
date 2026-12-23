@@ -76,6 +76,8 @@ export interface ProductDetail {
   /** the SKU */
   code: string;
   name: string;
+  /** the shop (supplier) as typed, "" = none; nothing reads it yet (a later purchase order matches it by exact name) */
+  shop: string;
   dataType: "simple" | "variable" | "other";
   /** false = this product is built in a way the form cannot show (shop-wide attributes, an "Any" variation, another type): edit it in wp-admin */
   editable: boolean;
