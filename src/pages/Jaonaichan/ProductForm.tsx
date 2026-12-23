@@ -367,6 +367,14 @@ function FormView({ id, options: loaded, detail }: ViewProps) {
   ];
   const setKind = (dataType: Form["dataType"]) => set({ dataType }, ["regularPrice", "salePrice", "stockQty", "attributes", "variations"]);
 
+  // the same two buttons at the top (PageHeader) and at the end of the form; testid tells the two sets apart
+  const saveButtons = (testId: string, className: string) => (
+    <div data-testid={testId} className={`grid grid-cols-2 gap-3 sm:flex ${className}`}>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => void save(false)}>บันทึกฉบับร่าง</Button>
+      <Button size="sm" disabled={busy} startIcon={<CheckSvg />} onClick={() => void save(true)}>{!isNew && published ? "อัปเดต" : "เผยแพร่"}</Button>
+    </div>
+  );
+
   return (
     <>
       <PageMeta title={`${title} | Jaonaichan Admin`} description="Create or edit a product" />
@@ -382,12 +390,7 @@ function FormView({ id, options: loaded, detail }: ViewProps) {
             <StatusBadge published={published} />
           </div>
         }
-        actions={
-          <div className="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:self-start">
-            <Button variant="outline" size="sm" disabled={busy} onClick={() => void save(false)}>บันทึกฉบับร่าง</Button>
-            <Button size="sm" disabled={busy} startIcon={<CheckSvg />} onClick={() => void save(true)}>{!isNew && published ? "อัปเดต" : "เผยแพร่"}</Button>
-          </div>
-        }
+        actions={saveButtons("form-actions-top", "w-full sm:w-auto sm:self-start")}
       />
       {saving && <PageSpinner />}
 
@@ -687,6 +690,7 @@ function FormView({ id, options: loaded, detail }: ViewProps) {
             </Card>
           </div>
         </div>
+        {saveButtons("form-actions-bottom", "sm:justify-end")}
       </div>
     </>
   );
