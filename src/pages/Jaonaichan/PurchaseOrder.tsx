@@ -11,6 +11,10 @@ import Toast from "../../components/ui/toast/Toast";
 import { usePurchaseOrder } from "../../hooks/jaonaichan/usePurchaseOrder";
 import { ChevronDownIcon, CopyIcon, SearchOneIcon } from "../../icons";
 import type { PoLine } from "../../interfaces/purchase-order.jaonaichan";
+import PoTabs, { type PoTab } from "../../components/jaonaichan/PoTabs";
+import { lazy, Suspense } from "react";
+
+const PurchaseOrderExport = lazy(() => import("./PurchaseOrderExport"));   // tab 2 (document + export) is fetched when it is opened
 
 // Trello "Inventory > Purchase Order", phase 1: what the customers of a round really ordered, read only.
 // Order QTY + confirm (phase 2) and the PO document + export (phase 3) come later.
@@ -114,6 +118,7 @@ export default function PurchaseOrder() {
   const [shop, setShop] = useState(ALL);
   const [toast, setToast] = useState("");
   const [error, setError] = useState("");
+  const [tab, setTab] = useState<PoTab>("orders");   // the PO tab keeps this page's round
   const { data, isLoading, loadError, reload } = usePurchaseOrder(round);
 
   const ready = !isLoading && !loadError && data !== null;
@@ -157,7 +162,8 @@ export default function PurchaseOrder() {
         }
       />
 
-      <div className="space-y-6">
+      <PoTabs tab={tab} onChange={setTab} />
+      <div className={tab === "orders" ? "space-y-6" : "hidden"}>
         <section aria-label="ตัวกรอง" className="grid grid-cols-1 gap-4 rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03] sm:grid-cols-2 sm:p-6 lg:flex lg:items-end">
           <SearchBox id="po-code" label="Product Code" value={code} placeholder="เช่น JNC24-01" onChange={setCode} />
           <SearchBox id="po-name" label="Product Name" value={name} placeholder="ชื่อสินค้า หรือ รสชาติ" onChange={setName} />
@@ -264,6 +270,9 @@ export default function PurchaseOrder() {
         </section>
       </div>
 
+      {tab === "export" && (ready
+        ? <Suspense fallback={<p className="py-12 text-center text-sm text-gray-400">กำลังโหลด…</p>}><PurchaseOrderExport key={String(data.round)} lines={lines} roundKey={String(data.round)} roundLabel={(data.round === "ready" ? data.ready?.name : data.rounds.find(r => r.id === data.round)?.name) ?? ""} /></Suspense>
+        : <p className="py-12 text-center text-sm text-gray-400">{loadError ? "โหลดข้อมูลไม่สำเร็จ" : "กำลังโหลด…"}</p>)}
       {toast && <Toast message={toast} onHide={() => setToast("")} />}
       <AlertModal isOpen={error !== ""} onClose={() => setError("")} variant="error" message={error} />
     </>
