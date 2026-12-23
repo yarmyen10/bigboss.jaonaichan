@@ -19,6 +19,7 @@ const BannerManagement = lazy(() => import("./pages/Jaonaichan/BannerManagement"
 const ProductSettings = lazy(() => import("./pages/Jaonaichan/ProductSettings"));
 const ProductManagement = lazy(() => import("./pages/Jaonaichan/ProductManagement"));
 const ProductForm = lazy(() => import("./pages/Jaonaichan/ProductForm"));
+const PurchaseOrder = lazy(() => import("./pages/Jaonaichan/PurchaseOrder"));
 const BarcodePack = lazy(() => import("./pages/Jaonaichan/BarcodePack"));
 const BarcodeImport = lazy(() => import("./pages/Jaonaichan/BarcodeImport"));
 const BarcodeManagement = lazy(() => import("./pages/Jaonaichan/BarcodeManagement"));
@@ -62,6 +63,7 @@ export default function App() {
               <Route path="/jaonaichan/products" element={<ProductManagement />} />
               <Route path="/jaonaichan/products/new" element={<ProductForm />} />
               <Route path="/jaonaichan/products/:id" element={<ProductForm />} />
+              <Route path="/jaonaichan/purchase-order" element={<PurchaseOrder />} />
               <Route path="/barcode-pack" element={<BarcodePack />} />
               <Route path="/barcode-import" element={<BarcodeImport />} />
               <Route path="/barcode-management" element={<BarcodeManagement />} />

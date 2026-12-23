@@ -43,6 +43,7 @@ interface TableCellProps {
   className?: string; // Optional className for styling
   onClick?: (e: React.MouseEvent<HTMLTableCellElement>) => void;
   colSpan?: number;
+  rowSpan?: number;
   ariaSort?: "ascending" | "descending" | "none"; // a sortable column header (isHeader only)
 }
 
@@ -89,6 +90,7 @@ const TableCell: React.FC<TableCellProps> = ({
   className,
   onClick,
   colSpan,
+  rowSpan,
   ariaSort,
 }) => {
   const CellTag = isHeader ? "th" : "td";
@@ -97,6 +99,7 @@ const TableCell: React.FC<TableCellProps> = ({
     className={`${className}`}
     onClick={onClick}
     colSpan={colSpan}
+    rowSpan={rowSpan}
     aria-sort={ariaSort}
   >
     {children}

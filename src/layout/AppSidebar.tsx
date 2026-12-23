@@ -57,6 +57,7 @@ const navItems: NavItem[] = [
       { name: "Barcode Import", path: "/barcode-import", pro: false },
       { name: "Barcode Management", path: "/barcode-management", pro: false },
       { name: "จัดการสต็อก", path: "/jaonaichan/stock", pro: false },
+      { name: "Purchase Order", path: "/jaonaichan/purchase-order", pro: false },
     ],
   },
   {
