@@ -171,13 +171,25 @@ export async function postOrderBillAction(orderId: number, action: "cancel" | "r
 }
 
 /** Merge Bills tab (card #67, read only): customers that have a pair to merge; q = the list's search (username / name / phone / order no.). */
-export async function getMergeCandidates(q = ""): Promise<MergeCandidatesResponse> {
-    return apiRequest(`/jaonaichan/v1/merge/candidates?${new URLSearchParams({ q })}`);
+export async function getMergeCandidates(f: MergeFilter): Promise<MergeCandidatesResponse> {
+    return apiRequest(`/jaonaichan/v1/merge/candidates?${mergeQuery(f)}`);
+}
+
+/** The list's search + date range (yyyy-mm-dd) that the Merge Bills tab follows; date_type is sent only with a date, like the list. */
+export type MergeFilter = { q: string; dateType?: OrderDateType; from?: string; to?: string };
+function mergeQuery(f: MergeFilter): URLSearchParams {
+    const qs = new URLSearchParams({ q: f.q });
+    if (f.from || f.to) {
+        qs.set("date_type", f.dateType ?? "created");
+        if (f.from) qs.set("from", f.from);
+        if (f.to) qs.set("to", f.to);
+    }
+    return qs;
 }
 
 /** Merge Bills tab, รวมแล้ว: the main orders whose merge is still in force; q = the same search as the candidates. */
-export async function getMergeHistory(q = ""): Promise<MergeHistoryResponse> {
-    return apiRequest(`/jaonaichan/v1/merge/history?${new URLSearchParams({ q })}`);
+export async function getMergeHistory(f: MergeFilter): Promise<MergeHistoryResponse> {
+    return apiRequest(`/jaonaichan/v1/merge/history?${mergeQuery(f)}`);
 }
 
 /** What merging these orders would cost (business-rules §7.4). Nothing is written. A refusal is { success: false, code, message } (400 / 404). */

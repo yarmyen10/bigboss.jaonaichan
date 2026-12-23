@@ -34,7 +34,7 @@ import ComponentTabCard from "../../components/common/ComponentTabCard";
 import ProductDetailsCard from "../../components/jaonaichan/ProductDetailsCard";
 import OrderDetails from "../../components/jaonaichan/OrderDetails";
 import BottomSheet from "../../components/ui/bottom-sheet/BottomSheet";
-import { PER_PAGE_OPTIONS, useOrderList } from "../../hooks/jaonaichan/useOrderList";
+import { dmyToIso, PER_PAGE_OPTIONS, useOrderList } from "../../hooks/jaonaichan/useOrderList";
 import { useMergeCandidates, useMergeHistory } from "../../hooks/jaonaichan/useMergeCandidates";
 import MergeBillsTab from "../../components/jaonaichan/MergeBillsTab";
 import UnmergeDialog, { UnmergeTarget } from "../../components/jaonaichan/UnmergeDialog";
@@ -176,8 +176,9 @@ export default function Order() {
   const tabsRef = useRef<HTMLDivElement>(null);
   const { orders: rows, counts, pagination, reload } = list;
   const [mergeTab, setMergeTab] = useState(false);
-  const merge = useMergeCandidates(list.q);   // always loaded: the tab's number is the customer count
-  const mergeHistory = useMergeHistory(list.q, mergeTab);   // รวมแล้ว: read only while the Merge Bills tab is open
+  const mergeFilter = { q: list.q, dateType: list.dateType, from: dmyToIso(list.dateFrom), to: dmyToIso(list.dateTo) };   // the list's search + dates: every tab number follows them
+  const merge = useMergeCandidates(mergeFilter);   // always loaded: the tab's number is the customer count
+  const mergeHistory = useMergeHistory(mergeFilter, mergeTab);   // รวมแล้ว: read only while the Merge Bills tab is open
   // the tab strip scrolls sideways on a phone: keep the active tab fully in view (on load and when it changes)
   useEffect(() => { tabsRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ inline: "nearest", block: "nearest" }); }, [list.tab, mergeTab, spinning]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -363,14 +364,14 @@ export default function Order() {
 
         {mergeTab ? (
           <>
-            {/* the list's search applies (Order no. / Member / name / phone); dates, status filters and Export do not */}
+            {/* the list's search (Order no. / Member / name / phone) and date range apply; status filters and Export do not */}
             <div className="border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6">{searchBox("w-full", "ค้นหา Order no. / Member / ชื่อ / เบอร์")}</div>
             <MergeBillsTab
               customers={merge.customers}
               count={merge.count}
               isLoading={merge.isLoading}
               loadError={merge.loadError}
-              searching={list.q !== ""}
+              searching={list.q !== "" || mergeFilter.from !== "" || mergeFilter.to !== ""}
               onRetry={merge.reload}
               history={mergeHistory}
               onView={openOrder}
