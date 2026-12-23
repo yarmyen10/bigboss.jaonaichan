@@ -7,7 +7,7 @@ import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse }
 import type {
     ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductRestoreResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
 } from "../interfaces/product.jaonaichan";
-import type { PoLinesResponse } from "../interfaces/purchase-order.jaonaichan";
+import type { PoConfirmRequest, PoLinesResponse, PoSaveRequest, PoWriteResponse } from "../interfaces/purchase-order.jaonaichan";
 import type { ProductSettings, RoundInput, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag, TagMerged } from "../interfaces/product-settings.jaonaichan";
 
 export interface GetOrdersParams {
@@ -714,6 +714,14 @@ export async function uploadProductImage(file: File): Promise<ProductUploadRespo
 /** `round` = a round's category id, "ready", or "" for the newest round */
 export async function getPoLines(round: string): Promise<PoLinesResponse> {
     return apiRequest(`/jaonaichan/v1/po/lines${round ? `?round=${round}` : ''}`);
+}
+
+export async function savePoLine(body: PoSaveRequest): Promise<PoWriteResponse> {
+    return apiRequest('/jaonaichan/v1/po/lines', { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export async function setPoConfirmed(action: 'confirm' | 'unlock', body: PoConfirmRequest): Promise<PoWriteResponse> {
+    return apiRequest(`/jaonaichan/v1/po/${action}`, { method: 'POST', body: JSON.stringify(body) });
 }
 
 // Product settings (rounds, tags, Ready to ship). A refusal comes back as WordPress's error body, not as a thrown error: check "success" in the answer.
