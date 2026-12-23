@@ -26,6 +26,7 @@ const MAX_BYTES = 2 * 1024 * 1024;
 const GALLERY_MAX = 6;
 const TAGS_MAX = 30;
 const TAG_MAX = 60;
+const SHOP_MAX = 255;
 /** the same rules as the server (read_input), so the answer comes before the round trip */
 const PRICE_RE = /^\d{1,8}(\.\d{1,4})?$/;
 const QTY_RE = /^\d{1,9}$/;
@@ -34,14 +35,14 @@ const SKU_TAKEN = "รหัสสินค้านี้ถูกใช้ง�
 const PET_LABEL: Record<PetType, string> = { cat: "แมว", dog: "หมา", both: "หมาและแมว" };
 
 type Form = Omit<ProductInput, "image" | "gallery" | "attributes" | "variations" | "stockStatus"> & { stockStatus: StockStatus; image: ProductImage | null; gallery: ProductImage[]; attributes: AttrDraft[]; variations: VariationDraft[] };
-type Field = "type" | "round" | "pet" | "tags" | "code" | "name" | "regularPrice" | "salePrice" | "stockQty" | "attributes" | "variations" | "image" | "gallery";
+type Field = "type" | "round" | "pet" | "tags" | "code" | "name" | "shop" | "regularPrice" | "salePrice" | "stockQty" | "attributes" | "variations" | "image" | "gallery";
 type Errors = Partial<Record<Field, string>>;
 type Notice = { kind: "saved" | "error"; text: string } | null;
 
 /** page order: the first one with an error is where the screen goes */
-const ORDER: Field[] = ["type", "round", "pet", "tags", "code", "name", "regularPrice", "salePrice", "stockQty", "attributes", "variations", "image", "gallery"];
+const ORDER: Field[] = ["type", "round", "pet", "tags", "code", "name", "shop", "regularPrice", "salePrice", "stockQty", "attributes", "variations", "image", "gallery"];
 const FIELD_ID: Record<Field, string> = {
-  type: "product-type", round: "product-round", pet: "product-pet", tags: "product-tag-input", code: "product-code", name: "product-name",
+  type: "product-type", round: "product-round", pet: "product-pet", tags: "product-tag-input", code: "product-code", name: "product-name", shop: "product-shop",
   regularPrice: "product-regular-price", salePrice: "product-sale-price", stockQty: "product-stock-qty", attributes: "product-attributes", variations: "product-variations",
   image: "product-image", gallery: "product-gallery",
 };
@@ -50,12 +51,12 @@ const FIELD_ID: Record<Field, string> = {
 
 /** a new product starts as a Pre Order of the newest round for cats (the common case); the server wants a type, a round and a pet even for a draft */
 const blank = (o: ProductOptions): Form => ({
-  type: "preorder", round: o.rounds[0]?.id ?? null, pet: "cat", tags: [], code: "", name: "", dataType: "simple", regularPrice: "", salePrice: "",
+  type: "preorder", round: o.rounds[0]?.id ?? null, pet: "cat", tags: [], code: "", name: "", shop: "", dataType: "simple", regularPrice: "", salePrice: "",
   stockManaged: true, stockQty: "", stockStatus: "instock", attributes: [], variations: [], description: "", image: null, gallery: [], status: "draft", active: false,
 });
 
 const fromDetail = (d: ProductDetail): Form => ({
-  type: d.type, round: d.round, pet: d.pet, tags: d.tags, code: d.code, name: d.name, dataType: d.dataType === "variable" ? "variable" : "simple", regularPrice: d.regularPrice, salePrice: d.salePrice,
+  type: d.type, round: d.round, pet: d.pet, tags: d.tags, code: d.code, name: d.name, shop: d.shop ?? "", dataType: d.dataType === "variable" ? "variable" : "simple", regularPrice: d.regularPrice, salePrice: d.salePrice,
   stockManaged: d.stockManaged, stockQty: d.stockQty, stockStatus: d.stockStatus ?? "instock", ...fromSaved(d.attributes ?? [], d.variations ?? []), description: d.description, image: d.image, gallery: d.gallery, status: d.status, active: d.active,
 });
 
@@ -88,6 +89,7 @@ function validate(f: Form, publish: boolean, skuTaken: boolean, o: ProductOption
   if (!f.name.trim()) e.name = publish ? "กรุณากรอกชื่อสินค้า" : "กรุณากรอกชื่อสินค้าก่อนบันทึกฉบับร่าง";
   if (f.type === "preorder" && !f.round) e.round = "เลือกรอบพรีออเดอร์";
   if (f.type === "ready" && !o.ready) e.type = "ยังไม่มีหมวด Ready to ship ใน WooCommerce (สร้างใน wp-admin ก่อน)";
+  if (f.shop.trim().length > SHOP_MAX) e.shop = `ร้านค้ายาวเกิน ${SHOP_MAX} ตัวอักษร`;   // no maxLength on the input: a paste would be cut silently, and a cut link never matches
   if (publish) {
     // Ready to Ship always carries the system tag (the server sets it by type, nobody can type it), so only a Pre Order needs a free one (reviewer 16/12)
     if (!f.tags.length && f.type !== "ready") e.tags = "กรุณาเพิ่มอย่างน้อย 1 แท็กสินค้า";
@@ -517,6 +519,12 @@ function FormView({ id, options: loaded, detail }: ViewProps) {
                 <Label htmlFor={FIELD_ID.name}>ชื่อสินค้า (Product Name)<Req /></Label>
                 <Input id={FIELD_ID.name} value={form.name} placeholder="เช่น อาหารแมวเปียก รสทูน่า" error={!!errors.name} onChange={e => set({ name: e.target.value }, ["name"])} />
                 <Err>{errors.name}</Err>
+              </Group>
+
+              <Group>
+                <Label htmlFor={FIELD_ID.shop}>ร้านค้า</Label>
+                <Input id={FIELD_ID.shop} value={form.shop} placeholder="ชื่อร้านหรือลิงก์ร้านค้า" error={!!errors.shop} onChange={e => set({ shop: e.target.value }, ["shop"])} />
+                <Err>{errors.shop}</Err>
               </Group>
             </Card>
 
