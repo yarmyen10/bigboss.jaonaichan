@@ -102,7 +102,7 @@ function validate(f: Form, publish: boolean, skuTaken: boolean, o: ProductOption
   if (f.stockManaged && qty && !QTY_RE.test(qty)) e.stockQty = "จำนวนสต๊อกต้องเป็นเลขจำนวนเต็ม ไม่ติดลบ";
   if (publish) {
     if (!regular) e.regularPrice ??= "กรุณากรอก Regular price";
-    if (f.stockManaged && !qty) e.stockQty ??= "กรุณากรอกจำนวนคงเหลือ";
+    if (f.stockManaged && f.type === "ready" && !qty) e.stockQty ??= "กรุณากรอกจำนวนคงเหลือ";
   }
   return e;
 }
@@ -123,7 +123,7 @@ function variationErrors(f: Form, publish: boolean): Errors {
     const onSale = rows.filter(r => r.enabled && r.price.trim());
     if (!complete.length) e.attributes ??= "กรุณาเพิ่ม Attribute อย่างน้อย 1 รายการพร้อม Value";
     if (!onSale.length) e.variations ??= "กรุณา Generate หรือเพิ่ม Variation อย่างน้อย 1 รายการพร้อมราคา";
-    else if (f.stockManaged && onSale.some(r => !r.qty.trim())) e.variations ??= "กรอกจำนวนคงเหลือของตัวเลือกที่เปิดขายให้ครบ";
+    else if (f.stockManaged && f.type === "ready" && onSale.some(r => !r.qty.trim())) e.variations ??= "กรอกจำนวนคงเหลือของตัวเลือกที่เปิดขายให้ครบ";
   }
   return e;
 }
@@ -567,7 +567,7 @@ function FormView({ id, options: loaded, detail }: ViewProps) {
                 </div>
                 {form.stockManaged && !variable && (
                   <div className="mt-3 max-w-56">
-                    <Label htmlFor={FIELD_ID.stockQty}>Quantity (จำนวนคงเหลือ)<Req /></Label>
+                    <Label htmlFor={FIELD_ID.stockQty}>Quantity (จำนวนคงเหลือ){form.type === "ready" && <Req />}</Label>
                     <Input id={FIELD_ID.stockQty} value={form.stockQty} placeholder="0" error={!!errors.stockQty} onChange={e => set({ stockQty: e.target.value }, ["stockQty"])} />
                   </div>
                 )}
