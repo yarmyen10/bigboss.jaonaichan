@@ -245,7 +245,6 @@ export default function Bill2UnitPrices() {
 
   // ── summary ──
   const doneRows = groups.filter(g => num(g, "china") + num(g, "importFee") !== 0).length;
-  const totalCI = groups.reduce((s, g) => s + num(g, "china") + num(g, "importFee"), 0);
   const shownChina = shown.reduce((s, g) => s + num(g, "china"), 0);
   const shownImport = shown.reduce((s, g) => s + num(g, "importFee"), 0);
 
@@ -261,6 +260,7 @@ export default function Bill2UnitPrices() {
   };
   const localValue = localShipping.trim() === "" ? undefined : parseFloat(localShipping) || 0;
   const patchesFor = (publish: boolean) => buildPatches({ groups, values: valuesFor(publish), orders: editableOrders, items, localShipping: localValue, publish });
+  const totalBill2 = patchesFor(false).reduce((s, p) => s + p.amount, 0);   // the amount that gets saved (Extra Items / Extra Ship / Local Shipping included), same numbers as the publish confirm
 
   const askPublish = () => {
     const bad = new Set<string>();
@@ -406,7 +406,7 @@ export default function Bill2UnitPrices() {
           <Stat icon="📦" tone="bg-blue-50 dark:bg-blue-500/15" label="Orders ที่เกี่ยวข้อง">{scopeOrderIds.size} <span className="text-sm font-medium text-gray-500">bills</span></Stat>
           <Stat icon="🏷️" tone="bg-orange-50 dark:bg-orange-500/15" label="Product Codes">{new Set(groups.map(g => g.productCode)).size}</Stat>
           <Stat icon="✓" tone="bg-green-50 text-green-600 dark:bg-green-500/15" label="ราคาครบแล้ว">{doneRows} / {groups.length}</Stat>
-          <Stat icon="฿" tone="bg-purple-50 text-purple-600 dark:bg-purple-500/15" label="รวม Bill 2 คำนวณ">฿ {fmt(totalCI)}</Stat>
+          <Stat icon="฿" tone="bg-purple-50 text-purple-600 dark:bg-purple-500/15" label="รวม Bill 2 คำนวณ">฿ {fmt(totalBill2)}</Stat>
         </div>
 
         {/* Table */}
