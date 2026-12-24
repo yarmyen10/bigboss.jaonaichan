@@ -17,6 +17,8 @@ interface InputProps {
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement>;
   onBlur?: React.FocusEventHandler<HTMLInputElement>;
   onFocus?: React.FocusEventHandler<HTMLInputElement>;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"]; // the phone keyboard
+  "aria-label"?: string; // for a field without a visible label (a cell of a list)
   disabled?: boolean;
   success?: boolean;
   error?: boolean;
@@ -40,6 +42,8 @@ const Input: FC<InputProps> = ({
   onKeyDown,
   onBlur,
   onFocus,
+  inputMode,
+  "aria-label": ariaLabel,
   disabled = false,
   success = false,
   error = false,
@@ -75,6 +79,8 @@ const Input: FC<InputProps> = ({
         onKeyDown={onKeyDown}
         onBlur={onBlur}
         onFocus={onFocus}
+        inputMode={inputMode}
+        aria-label={ariaLabel}
         disabled={disabled}
         required={required}
         className={inputClasses}

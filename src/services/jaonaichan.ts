@@ -7,7 +7,8 @@ import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse }
 import type {
     ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductRestoreResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
 } from "../interfaces/product.jaonaichan";
-import type { PoLinesResponse } from "../interfaces/purchase-order.jaonaichan";
+import type { PoConfirmRequest, PoLinesResponse, PoSaveRequest, PoWriteResponse } from "../interfaces/purchase-order.jaonaichan";
+import type { PoThumbsResponse, PoTranslationInput, PoTranslationsResponse, PoTranslationsSaveResponse } from "../interfaces/purchase-order-export.jaonaichan";
 import type { ProductSettings, RoundInput, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag, TagMerged } from "../interfaces/product-settings.jaonaichan";
 
 export interface GetOrdersParams {
@@ -716,6 +717,14 @@ export async function getPoLines(round: string): Promise<PoLinesResponse> {
     return apiRequest(`/jaonaichan/v1/po/lines${round ? `?round=${round}` : ''}`);
 }
 
+export async function savePoLine(body: PoSaveRequest): Promise<PoWriteResponse> {
+    return apiRequest('/jaonaichan/v1/po/lines', { method: 'PATCH', body: JSON.stringify(body) });
+}
+
+export async function setPoConfirmed(action: 'confirm' | 'unlock', body: PoConfirmRequest): Promise<PoWriteResponse> {
+    return apiRequest(`/jaonaichan/v1/po/${action}`, { method: 'POST', body: JSON.stringify(body) });
+}
+
 // Product settings (rounds, tags, Ready to ship). A refusal comes back as WordPress's error body, not as a thrown error: check "success" in the answer.
 const SETTINGS = '/jaonaichan/v1/product-settings';
 const json = (body: object) => JSON.stringify(body);
@@ -744,4 +753,19 @@ export async function mergeProductTag(id: number, into: number): Promise<Setting
 /** only a tag no product (except trashed ones) uses */
 export async function deleteProductTag(id: number): Promise<SettingsOk | SettingsRefused> {
     return apiRequest(`${SETTINGS}/tags/${id}`, { method: 'DELETE' });
+}
+
+// Purchase Order translations (the dictionary of the PO document). A bad row comes back as WordPress's error body { code, message }: check "items" in the answer.
+export async function getPoTranslations(): Promise<PoTranslationsResponse> {
+    return apiRequest('/jaonaichan/v1/po/translations');
+}
+
+/** product pictures as data URLs (the image server has no CORS header, so the browser cannot read them itself); at most 50 products per call */
+export async function getPoThumbs(ids: number[]): Promise<PoThumbsResponse> {
+    return apiRequest(`/jaonaichan/v1/po/thumbs?ids=${ids.join(',')}`);
+}
+
+/** at most 300 words per call (the server refuses more); an upsert by the Thai word */
+export async function savePoTranslations(items: PoTranslationInput[]): Promise<PoTranslationsSaveResponse | { code: string; message: string }> {
+    return apiRequest('/jaonaichan/v1/po/translations', { method: 'PUT', body: JSON.stringify({ items }) });
 }
