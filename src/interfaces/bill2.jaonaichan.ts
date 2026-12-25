@@ -101,8 +101,8 @@ export interface Bill2Request {
   /** null = the default */
   localShipping?: number | null;
   rows?: Record<string, Bill2Cells>;
-  /** by order item, what was split by hand since the last save; draft and publish are refused without it */
-  lines?: Record<string, Bill2Split>;
+  /** by order item, what was split by hand since the last save, null = back to automatic; draft and publish are refused without it */
+  lines?: Record<string, Bill2Split | null>;
   /** recall: only this order */
   orderId?: number;
 }

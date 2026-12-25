@@ -12,10 +12,10 @@ const isWhole = (text: string) => /^\d{0,6}$/.test(text);
 const toNumber = (text: string, empty: number | null) => (text === "" ? empty : Number(text));
 
 type Edits = Record<string, string>;
-type Lines = Record<string, Bill2Split>;
+type Lines = Record<string, Bill2Split | null>;
 
-/** A customer's line of a row, as it is split now. */
-export type RowLine = Bill2Line & { order: Bill2Order };
+/** A customer's line of a row, as it is split now; byHand = the admin set it, saved or not. */
+export type RowLine = Bill2Line & { order: Bill2Order; byHand: boolean };
 
 /**
  * One round: what the server has, what the admin typed on top of it (edits: only the fields that differ, as text), and what the bills come to with both.
@@ -24,7 +24,7 @@ export type RowLine = Bill2Line & { order: Bill2Order };
 export function useBill2Round(round: string) {
   const [data, setData] = useState<Bill2State | null>(null);
   const [edits, setEdits] = useState<Edits>({});
-  const [lines, setLines] = useState<Lines>({});   // order item id → how the admin split it
+  const [lines, setLines] = useState<Lines>({});   // order item id → how the admin split it, null = back to automatic
   const [preview, setPreview] = useState<{ edits: Edits; lines: Lines; state: Bill2State | null } | null>(null);   // the answer for exactly these edits; state null = it failed
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -77,13 +77,24 @@ export function useBill2Round(round: string) {
     if (line.key === null) continue;
     const list = rowLines.get(line.key) ?? [];
     if (!list.length) rowLines.set(line.key, list);
-    list.push({ ...line, ...lines[line.itemId], order });
+    const set = lines[line.itemId];
+    list.push({ ...line, ...set, order, byHand: !order.locked && (set === undefined ? line.edited || line.stale : set !== null) });
   }
   // who keeps a piece longest comes first, as the server gives them out: a bill the customer has seen, then the time Bill 1 was paid
   for (const list of rowLines.values()) list.sort((a, b) => Number(a.order.state === "new") - Number(b.order.state === "new") || a.order.paidAt.localeCompare(b.order.paidAt) || a.order.id - b.order.id);
   const linesOf = (row: Bill2Row) => rowLines.get(row.key) ?? [];
   const ships = (row: Bill2Row) => linesOf(row).some(l => l.ship > 0);
   const split = (values: [itemId: number, value: Bill2Split][]) => setLines(old => ({ ...old, ...Object.fromEntries(values) }));
+  /** Takes what was set by hand off these rows, so the Purchase Order decides again; what was never saved is just forgotten. */
+  const unsplit = (rows: Bill2Row[]) => {
+    const saved = new Set((data?.orders ?? []).flatMap(o => o.lines).filter(l => l.edited || l.stale).map(l => l.itemId));
+    const ids = rows.flatMap(linesOf).map(l => l.itemId);
+    setLines(old => {
+      const next = { ...old };
+      for (const id of ids) if (saved.has(id)) next[id] = null; else delete next[id];
+      return next;
+    });
+  };
 
   const localBad = !isWhole(local);
   const invalid = localBad || Object.values(edits).some(v => !isWhole(v));
@@ -142,7 +153,7 @@ export function useBill2Round(round: string) {
 
   return {
     data, shown, isLoading, loadError, isSaving, reload: load,
-    text, local, setLocal, setCells, linesOf, ships, split, localBad, isWhole, invalid, missing, dirty,
+    text, local, setLocal, setCells, linesOf, ships, split, unsplit, localBad, isWhole, invalid, missing, dirty,
     calculating: dirty && !invalid && !answered,
     calcFailed: dirty && answered && preview.state === null,
     calculate, write,

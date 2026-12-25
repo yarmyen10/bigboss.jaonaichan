@@ -95,6 +95,7 @@ export default function Bill2UnitPrices() {
   const orders = ready ? shown.orders : [];
   const isCustom = (row: Bill2Row) => FIELDS.some(f => text(row, f) !== String(defaultOf(row, f)));
   const custom = rows.filter(isCustom).map(r => r.key);
+  const byHand = rows.filter(r => b.linesOf(r).some(l => l.byHand));
   const missingKeys = [...new Set(missing.map(m => m.row.key))];
   const count = (row: Bill2Row, part: Bill2Part) => b.linesOf(row).reduce((n, l) => n + l[part], 0);
   const statusOf = (row: Bill2Row) => PARTS.find(part => count(row, part) === row.qty) ?? "mixed";
@@ -187,7 +188,7 @@ export default function Bill2UnitPrices() {
       {row.po.map(p => <p key={p.option}><Badge size="sm" color="error">Purchase Order: {p.option && `${p.option} `}{p.got ? `สั่งได้ ${p.got} ขาด ${p.short}` : "หมด ไม่ได้สั่ง"}</Badge></p>)}
     </>
   );
-  /** Every line of the row that can still change; from then on it stays as set, whatever the Purchase Order says. */
+  /** Every line of the row that can still change; from then on it stays as set, whatever the Purchase Order says, until it is put back. */
   const setAll = (row: Bill2Row, part: Bill2Part, reason: Bill2Reason = "out") => b.split(b.linesOf(row).filter(l => !l.order.locked)
     .map((l): [number, Bill2Split] => [l.itemId, { ship: 0, hold: 0, refund: 0, [part]: l.qty, reason: part === "refund" ? reason : "" }]));
   const status = (row: Bill2Row) => {
@@ -199,9 +200,17 @@ export default function Bill2UnitPrices() {
           {now === "mixed" && <option value="mixed" disabled>แยกรายคน</option>}
           {PARTS.map(part => <option key={part} value={part}>{PART[part]}</option>)}
         </select>
-        <button type="button" onClick={() => setSplitting(row)} className="min-h-10 text-start text-theme-xs text-brand-500 hover:text-brand-600 dark:text-brand-400">
-          {now === "mixed" ? <>{PARTS.filter(part => count(row, part)).map(part => `${{ ship: "ส่ง", hold: "ค้าง", refund: "คืนเงิน" }[part]} ${count(row, part)}`).join(" · ")} <PencilIcon className="inline size-4" aria-hidden="true" /></> : `แยกรายคน (${people(lines.map(l => l.order))})`}
-        </button>
+        <div className="flex items-center justify-between gap-1">
+          <button type="button" onClick={() => setSplitting(row)} className="min-h-10 text-start text-theme-xs text-brand-500 hover:text-brand-600 dark:text-brand-400">
+            {now === "mixed" ? <>{PARTS.filter(part => count(row, part)).map(part => `${{ ship: "ส่ง", hold: "ค้าง", refund: "คืนเงิน" }[part]} ${count(row, part)}`).join(" · ")} <PencilIcon className="inline size-4" aria-hidden="true" /></> : `แยกรายคน (${people(lines.map(l => l.order))})`}
+          </button>
+          {byHand.includes(row) && (
+            <button type="button" aria-label={`คืนค่าเริ่มต้น สถานะ ${rowName(row)}`} title="ให้เป็นตาม Purchase Order" onClick={() => b.unsplit([row])}
+              className="flex size-10 shrink-0 items-center justify-center text-gray-500 hover:text-brand-500 dark:text-gray-400">
+              <ArrowPathIcon className="size-4" aria-hidden="true" />
+            </button>
+          )}
+        </div>
         {now === "refund" && !locked && <ReasonSelect label={`เหตุผลคืนเงิน ${rowName(row)}`} value={reasons.size === 1 ? [...reasons][0] : ""} className="w-full" onChange={reason => setAll(row, "refund", reason)} />}
       </div>
     );
@@ -295,7 +304,7 @@ export default function Bill2UnitPrices() {
                   {chip("short", "ค้าง / หมด", short)}
                   {(missingKeys.length > 0 || filter?.kind === "missing") && chip("missing", "ยังไม่ครบ", missingKeys)}
                 </div>
-                <Button variant="outline" size="sm" className="lg:ml-auto" startIcon={<ArrowPathIcon className="size-4" aria-hidden="true" />} disabled={!custom.length} onClick={() => setAsk({ kind: "reset" })}>คืนค่าเริ่มต้นทั้งหมด</Button>
+                <Button variant="outline" size="sm" className="lg:ml-auto" startIcon={<ArrowPathIcon className="size-4" aria-hidden="true" />} disabled={!custom.length && !byHand.length} onClick={() => setAsk({ kind: "reset" })}>คืนค่าเริ่มต้นทั้งหมด</Button>
               </div>
               {!visible.length ? (
                 <div className="px-4 py-12 text-center sm:px-6">
@@ -430,10 +439,10 @@ export default function Bill2UnitPrices() {
         isOpen={ask?.kind === "reset"}
         onClose={() => setAsk(null)}
         title="คืนค่าเริ่มต้นทั้งหมด?"
-        message="ช่องราคาทุกช่องของรอบนี้จะกลับเป็นค่าส่งจีน 10% และค่านำเข้า 20% ของราคา ส่วน Extra เป็น 0 สถานะสินค้าไม่เปลี่ยน"
+        message="ช่องราคาทุกช่องของรอบนี้จะกลับเป็นค่าส่งจีน 10% และค่านำเข้า 20% ของราคา ส่วน Extra เป็น 0 สถานะสินค้าที่ตั้งเองจะกลับเป็นตาม Purchase Order ยกเว้นบิลที่เผยแพร่แล้ว ชิ้นที่แจ้งลูกค้าว่าค้างหรือคืนเงินจะยังเป็นเหมือนเดิม"
         confirmLabel="คืนค่า"
         cancelLabel="ยกเลิก"
-        onConfirm={() => { b.setCells(rows.flatMap(r => FIELDS.map((f): [Bill2Row, Bill2Field, string] => [r, f, String(defaultOf(r, f))]))); setFilter(null); setAsk(null); }}
+        onConfirm={() => { b.setCells(rows.flatMap(r => FIELDS.map((f): [Bill2Row, Bill2Field, string] => [r, f, String(defaultOf(r, f))]))); b.unsplit(rows); setFilter(null); setAsk(null); }}
       />
       <AlertModal
         isOpen={ask?.kind === "round"}
