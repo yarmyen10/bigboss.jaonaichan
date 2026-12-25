@@ -7,6 +7,7 @@ import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse }
 import type {
     ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductRestoreResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
 } from "../interfaces/product.jaonaichan";
+import type { Bill2Action, Bill2Refusal, Bill2Request, Bill2Result, Bill2State } from "../interfaces/bill2.jaonaichan";
 import type { PoConfirmRequest, PoLinesResponse, PoSaveRequest, PoWriteResponse } from "../interfaces/purchase-order.jaonaichan";
 import type { PoThumbsResponse, PoTranslationInput, PoTranslationsResponse, PoTranslationsSaveResponse } from "../interfaces/purchase-order-export.jaonaichan";
 import type { ProductSettings, RoundInput, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag, TagMerged } from "../interfaces/product-settings.jaonaichan";
@@ -723,6 +724,16 @@ export async function savePoLine(body: PoSaveRequest): Promise<PoWriteResponse> 
 
 export async function setPoConfirmed(action: 'confirm' | 'unlock', body: PoConfirmRequest): Promise<PoWriteResponse> {
     return apiRequest(`/jaonaichan/v1/po/${action}`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+// Bill 2 Unit Prices
+/** `round` = a round's category id, or "" for the newest round */
+export async function getBill2Round(round: string): Promise<Bill2State | Bill2Refusal> {
+    return apiRequest(`/jaonaichan/v1/bill2/round${round ? `?round=${round}` : ''}`);
+}
+
+export async function sendBill2(action: Bill2Action, body: Bill2Request): Promise<Bill2Result | Bill2Refusal> {
+    return apiRequest(`/jaonaichan/v1/bill2/${action}`, { method: 'POST', body: JSON.stringify(body) });
 }
 
 // Product settings (rounds, tags, Ready to ship). A refusal comes back as WordPress's error body, not as a thrown error: check "success" in the answer.

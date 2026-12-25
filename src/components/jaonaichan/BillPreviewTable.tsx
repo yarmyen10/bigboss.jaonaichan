@@ -9,8 +9,7 @@ interface BillPreviewTableProps {
   setExtraFees?: React.Dispatch<React.SetStateAction<Record<number, string>>>;
 }
 
-/** Read-only per-order Bill 2 breakdown table, shared by the Manage Orders save-preview
- * and the Bill2UnitPrices confirm-preview — same calculation, same columns. */
+/** Read-only per-order Bill 2 breakdown table of the Manage Orders save-preview. */
 export default function BillPreviewTable({ orders, extraFees, setExtraFees }: BillPreviewTableProps) {
   const editable = !!setExtraFees;
   const hasExtraShipping = orders.some((o) => o.extraShipping > 0);
