@@ -29,6 +29,7 @@ import { ReactComponent as GearIcon } from "./gear.svg?react";
 import { ReactComponent as FunnelIcon } from "./funnel.svg?react";
 import { ReactComponent as CheckLineIcon } from "./check-line.svg?react";
 import { ReactComponent as CloseLineIcon } from "./close-line.svg?react";
+import { ReactComponent as ArrowPathIcon } from "./arrow-path.svg?react";
 import { ReactComponent as ChevronDownIcon } from "./chevron-down.svg?react";
 import { ReactComponent as ChevronUpIcon } from "./chevron-up.svg?react";
 import { ReactComponent as PaperPlaneIcon } from "./paper-plane.svg?react";
@@ -105,6 +106,7 @@ export {
   FunnelIcon,
   CheckLineIcon,
   CloseLineIcon,
+  ArrowPathIcon,
   ChevronDownIcon,
   PaperPlaneIcon,
   EnvelopeIcon,

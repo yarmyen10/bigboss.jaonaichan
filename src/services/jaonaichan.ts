@@ -1,5 +1,5 @@
 import { apiFetch, apiRequest } from "../api/client";
-import { MergeCandidatesResponse, MergeFailure, MergeHistoryResponse, MergePreview, MergeWriteResult, OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderEditDryRun, OrderEditFailure, OrderEditProduct, OrderEditRequest, OrderEditSaved, OrderExportResponse, OrderListResponse, OrderManagementResponse, OrderProductsBulkResponse, OrderStockWarning, OrderSortDir, OrderSortKey, OrderTab, PatchBillResponse } from "../interfaces/order.jaonaichan";
+import { MergeCandidatesResponse, MergeFailure, MergeHistoryResponse, MergePreview, MergeWriteResult, OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderEditDryRun, OrderEditFailure, OrderEditProduct, OrderEditRequest, OrderEditSaved, OrderExportResponse, OrderListResponse, OrderManagementResponse, OrderStockWarning, OrderSortDir, OrderSortKey, OrderTab } from "../interfaces/order.jaonaichan";
 import type { DashboardStats } from '../interfaces/dashboard.jaonaichan';
 import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../interfaces/profile.jaonaichan";
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
@@ -7,6 +7,7 @@ import type { Banner, BannerListResponse, BannerSettings, BannerUploadResponse }
 import type {
     ProductDeleteResponse, ProductInput, ProductListResponse, ProductOptionsResponse, ProductRestoreResponse, ProductSaveResponse, ProductSkuCheckResponse, ProductUploadResponse,
 } from "../interfaces/product.jaonaichan";
+import type { Bill2Action, Bill2Refusal, Bill2Request, Bill2Result, Bill2State } from "../interfaces/bill2.jaonaichan";
 import type { PoConfirmRequest, PoLinesResponse, PoSaveRequest, PoWriteResponse } from "../interfaces/purchase-order.jaonaichan";
 import type { PoThumbsResponse, PoTranslationInput, PoTranslationsResponse, PoTranslationsSaveResponse } from "../interfaces/purchase-order-export.jaonaichan";
 import type { ProductSettings, RoundInput, SettingsOk, SettingsRefused, SettingsResponse, SettingsRound, SettingsTag, TagMerged } from "../interfaces/product-settings.jaonaichan";
@@ -106,16 +107,8 @@ export async function deleteOrder(id: number): Promise<unknown> {
     });
 }
 
-
 export async function getProductsBulk(statuses = "all", page = 1, perPage = 10): Promise<any> {
     return apiRequest(`/jaonaichan/v1/orders/products/bulk?statuses=${statuses}&page=${page}&per_page=${perPage}`);
-}
-
-export interface GetProductsBulkByOrdersParams {
-    orderIds: number[];
-    statuses?: string;
-    page?: number;
-    perPage?: number;
 }
 
 export async function getBillSlipObjectUrl(orderId: number, bill: number): Promise<string | null> {
@@ -134,36 +127,6 @@ export async function deleteSlip(orderId: number, bill: 1 | 2): Promise<unknown>
 export async function reVerifySlip(orderId: number, bill: 1 | 2): Promise<{ success: boolean; message: string }> {
     return apiRequest(`/promptpay/v1/re-verify/${orderId}/${bill}`, {
         method: "POST",
-    });
-}
-
-export async function patchBill2(
-    orderId: number,
-    amount: number,
-    status?: string,
-    paidAt?: string,
-    unitPrices?: Record<number, number>,
-    unitPricesId?: string,
-    // {product_id: amount} — same shape as unitPrices, so we can see which product
-    // contributed how much to this order's china shipping / import fee.
-    chinaShipping?: Record<number, number>,
-    importFee?: Record<number, number>,
-    localShipping?: number,
-    extraShipping?: Record<number, number>
-): Promise<PatchBillResponse> {
-    return apiRequest(`/jaonaichan/v1/orders/${orderId}/bill/2`, {
-        method: "PATCH",
-        body: JSON.stringify({
-            amount,
-            ...(status && { status }),
-            ...(paidAt && { paid_at: paidAt }),
-            ...(unitPrices && { unit_prices: unitPrices }),
-            ...(unitPricesId && { unit_prices_id: unitPricesId }),
-            ...(chinaShipping && { china_shipping: chinaShipping }),
-            ...(importFee && { import_fee: importFee }),
-            ...(localShipping !== undefined && { local_shipping: localShipping }),
-            ...(extraShipping && { extra_shipping: extraShipping }),
-        }),
     });
 }
 
@@ -267,23 +230,6 @@ export async function patchOrderInvoiceItems(orderId: number, items: InvoiceLine
     return apiRequest(`/jaonaichan/v1/orders/${orderId}/invoice-items`, {
         method: "PATCH",
         body: JSON.stringify({ items }),
-    });
-}
-
-export async function getProductsBulkByOrders({
-    orderIds,
-    statuses,
-    page = 1,
-    perPage = 20,
-}: GetProductsBulkByOrdersParams): Promise<OrderProductsBulkResponse> {
-    return apiRequest("/jaonaichan/v1/orders/products/bulk", {
-        method: "POST",
-        body: JSON.stringify({
-            order_ids: orderIds,
-            ...(statuses !== undefined && { statuses }),
-            page,
-            per_page: perPage,
-        }),
     });
 }
 
@@ -723,6 +669,16 @@ export async function savePoLine(body: PoSaveRequest): Promise<PoWriteResponse> 
 
 export async function setPoConfirmed(action: 'confirm' | 'unlock', body: PoConfirmRequest): Promise<PoWriteResponse> {
     return apiRequest(`/jaonaichan/v1/po/${action}`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+// Bill 2 Unit Prices
+/** `round` = a round's category id, or "" for the newest round */
+export async function getBill2Round(round: string): Promise<Bill2State | Bill2Refusal> {
+    return apiRequest(`/jaonaichan/v1/bill2/round${round ? `?round=${round}` : ''}`);
+}
+
+export async function sendBill2(action: Bill2Action, body: Bill2Request): Promise<Bill2Result | Bill2Refusal> {
+    return apiRequest(`/jaonaichan/v1/bill2/${action}`, { method: 'POST', body: JSON.stringify(body) });
 }
 
 // Product settings (rounds, tags, Ready to ship). A refusal comes back as WordPress's error body, not as a thrown error: check "success" in the answer.

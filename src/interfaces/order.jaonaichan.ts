@@ -438,33 +438,6 @@ export type OrderProductsByStatusResponse =
 // GET /orders/products/bulk
 // =============================================================================
 
-/** OrderItem + order reference fields + bill amounts */
-export interface OrderProductsBulkItem extends OrderItem {
-    id: number
-    number: string
-    status: OrderStatus
-    date: string
-    total: number
-    currency: string
-    customer: Customer
-    bill1: BillSummary
-    bill2: BillSummary
-}
-
-export interface OrderProductsBulkSummaryEntry {
-    order_count: number
-    item_count: number
-    total: number
-}
-
-export interface OrderProductsBulkResponse {
-    statuses: string // raw query param e.g. "processing,completed" or "all"
-    summary: Record<OrderStatus, OrderProductsBulkSummaryEntry>
-    data: OrderProductsBulkItem[]
-    pagination: Pagination & { total_items: number }
-}
-
-// =============================================================================
 // PATCH responses
 // =============================================================================
 
@@ -485,12 +458,6 @@ export interface PatchCustomerResponse {
     message: string
     updated: string[]
     data: Order
-}
-
-export interface PatchBillResponse {
-    success: true
-    message: string
-    updated: Partial<Pick<Bill, 'status' | 'amount' | 'paid_at' | 'unit_prices' | 'unit_prices_id'>>
 }
 
 // =============================================================================
