@@ -1,0 +1,152 @@
+import { useState } from "react";
+import type { RowLine } from "../../hooks/jaonaichan/useBill2Round";
+import { useMinWidth } from "../../hooks/useMinWidth";
+import { BILL2_REASONS, type Bill2Reason, type Bill2Row, type Bill2Split } from "../../interfaces/bill2.jaonaichan";
+import { baht } from "../../utils/baht";
+import Input from "../form/input/InputField";
+import Label from "../form/Label";
+import Button from "../ui/button/Button";
+import { Modal } from "../ui/modal";
+import { ModalBody, ModalFooter, ModalHeader, ModalPanel } from "../ui/modal/ModalSections";
+
+const SELECT = "h-11 rounded-lg border border-gray-300 bg-white px-2 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90";
+const TH = "px-1 py-2 text-theme-xs font-medium text-gray-500 dark:text-gray-400 sm:px-2";
+const TD = "px-1 py-2 sm:px-2";
+const CELL = "px-2! text-end";
+
+export function ReasonSelect({ value, label, className = "", onChange }: { value: Bill2Reason | ""; label: string; className?: string; onChange: (reason: Bill2Reason) => void }) {
+  return (
+    <select aria-label={label} value={value} onChange={e => onChange(e.target.value as Bill2Reason)} className={`${SELECT} ${className}`}>
+      {value === "" && <option value="" disabled>หลายเหตุผล</option>}
+      {Object.entries(BILL2_REASONS).map(([code, text]) => <option key={code} value={code}>{text}</option>)}
+    </select>
+  );
+}
+
+interface Draft { hold: string; refund: string; reason: Bill2Reason }
+const count = (text: string) => (/^\d{1,6}$/.test(text) ? Number(text) : text === "" ? 0 : NaN);
+const shipped = (line: RowLine, d: Draft) => line.qty - count(d.hold) - count(d.refund);
+const optionOf = (line: RowLine) => (line.option === "-" ? "" : line.option);
+
+/**
+ * Who of one row gets the pieces. `lines` = who keeps one longest first. Bills that were paid, sent a slip or are being packed are shown and stay as they are.
+ * Saving fixes the whole row by hand: from then on the Purchase Order does not move it.
+ */
+export default function Bill2SplitDialog({ row, lines, onSave, onClose }: { row: Bill2Row; lines: RowLine[]; onSave: (split: [number, Bill2Split][]) => void; onClose: () => void }) {
+  const wide = useMinWidth(640);
+  const open = lines.filter(l => !l.order.locked);
+  const options = [...new Set(open.map(optionOf))];
+  const [draft, setDraft] = useState<Record<number, Draft>>(() => Object.fromEntries(lines.map(l => [l.itemId, { hold: String(l.hold), refund: String(l.refund), reason: l.reason || "out" }])));
+  const [option, setOption] = useState<string | null>(null);   // null = every option of the row
+  const total = (part: "hold" | "refund", of = open) => String(of.reduce((n, l) => n + l[part], 0));
+  const [want, setWant] = useState({ hold: total("hold"), refund: total("refund") });
+  const [error, setError] = useState("");
+
+  const set = (line: RowLine, change: Partial<Draft>) => { setError(""); setDraft(old => ({ ...old, [line.itemId]: { ...old[line.itemId], ...change } })); };
+  const scope = option === null ? open : open.filter(l => optionOf(l) === option);
+
+  const arrange = () => {
+    let refund = count(want.refund), hold = count(want.hold);
+    if (!(refund + hold <= scope.reduce((n, l) => n + l.qty, 0))) return setError("จำนวนค้าง + คืนเงิน มากกว่าที่สั่ง");
+    const next = { ...draft };
+    for (const l of [...scope].reverse()) {   // whoever paid last goes without first: refunded, then held
+      const r = Math.min(refund, l.qty), h = Math.min(hold, l.qty - r);
+      refund -= r;
+      hold -= h;
+      next[l.itemId] = { ...next[l.itemId], refund: String(r), hold: String(h) };
+    }
+    setError("");
+    setDraft(next);
+  };
+  const bad = (l: RowLine) => !(shipped(l, draft[l.itemId]) >= 0);
+  const save = () => {
+    if (open.some(bad)) return setError("มากกว่าจำนวนที่สั่ง");
+    const split = open.map((l): [number, Bill2Split] => {
+      const d = draft[l.itemId], refund = count(d.refund);
+      return [l.itemId, { ship: shipped(l, d), hold: count(d.hold), refund, reason: refund ? d.reason : "" }];
+    });
+    const same = open.every((l, i) => !l.stale && (["ship", "hold", "refund", "reason"] as const).every(k => split[i][1][k] === l[k]));
+    if (!same) onSave(split);
+    onClose();
+  };
+  const refunded = lines.reduce((n, l) => n + (l.order.locked ? l.refund : count(draft[l.itemId].refund) || 0), 0);
+
+  const reason = (l: RowLine) => <ReasonSelect value={draft[l.itemId].reason} label={`เหตุผลคืนเงิน ${l.order.no}`} className="w-full" onChange={r => set(l, { reason: r })} />;
+  const cell = (l: RowLine, part: "hold" | "refund", label: string) => (l.order.locked ? <span className="tabular-nums">{l[part]}</span>
+    : <div className="ml-auto w-14 sm:w-16"><Input inputMode="numeric" aria-label={`${label} ${l.order.no}${optionOf(l) && ` ${optionOf(l)}`}`} className={CELL} value={draft[l.itemId][part]} error={bad(l)} onFocus={e => e.target.select()} onChange={e => set(l, { [part]: e.target.value.trim() })} /></div>);
+
+  return (
+    <Modal isOpen onClose={onClose} className="m-4 max-w-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="b2-split-title">
+        <ModalPanel>
+          <ModalHeader><h2 id="b2-split-title" className="break-words text-lg font-semibold text-gray-800 dark:text-white/90">{row.sku && `${row.sku} · `}{row.name}</h2></ModalHeader>
+          <ModalBody className="space-y-3 text-sm text-gray-700 dark:text-gray-300">
+            {open.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-3 rounded-lg bg-gray-100 p-3 dark:bg-white/[0.05]">
+                  <p className="w-full sm:w-auto sm:flex-1">ของไม่พอ ใส่จำนวนรวมแล้วให้ระบบจัดให้</p>
+                  {options.length > 1 && (
+                    <select aria-label="ตัวเลือกที่จะจัด" value={option === null ? "all" : `=${option}`} onChange={e => {
+                      const to = e.target.value === "all" ? null : e.target.value.slice(1), of = to === null ? open : open.filter(l => optionOf(l) === to);
+                      setOption(to);
+                      setWant({ hold: total("hold", of), refund: total("refund", of) });
+                    }} className={`${SELECT} w-full min-w-0 sm:w-40`}>
+                      <option value="all">ทุกตัวเลือก</option>
+                      {options.map(o => <option key={o} value={`=${o}`}>{o}</option>)}
+                    </select>
+                  )}
+                  {([["hold", "ค้าง"], ["refund", "คืนเงิน"]] as const).map(([part, label]) => (
+                    <div key={part} className="flex items-center gap-2 [&>label]:mb-0">
+                      <Label htmlFor={`b2-want-${part}`}>{label}</Label>
+                      <div className="w-16"><Input id={`b2-want-${part}`} inputMode="numeric" className={CELL} value={want[part]} onFocus={e => e.target.select()} onChange={e => setWant({ ...want, [part]: e.target.value.trim() })} /></div>
+                    </div>
+                  ))}
+                  <Button variant="outline" size="sm" className="ml-auto" onClick={arrange}>จัดให้</Button>
+                </div>
+                <p className="text-theme-xs text-gray-500 dark:text-gray-400">จ่ายบิลจีนก่อนได้ของก่อน คนที่จ่ายหลังสุดถูกคืนเงินหรือค้างก่อน</p>
+              </div>
+            )}
+            <table className="w-full">
+              <thead>
+                <tr className="border-b border-gray-100 dark:border-white/[0.05]">
+                  <th className={`${TH} text-start`}>Member No.</th>
+                  {wide && <th className={`${TH} text-start`}>จ่ายบิลจีน</th>}
+                  <th className={`${TH} text-end`}>สั่ง</th><th className={`${TH} text-end`}>ส่ง</th><th className={`${TH} text-end`}>ค้าง</th><th className={`${TH} text-end`}>คืนเงิน</th>
+                  {wide && <th className={`${TH} w-36 text-start`}>เหตุผล</th>}
+                </tr>
+              </thead>
+              {lines.map(l => {
+                const d = draft[l.itemId], ship = l.order.locked ? l.ship : shipped(l, d), pays = !l.order.locked && count(d.refund) > 0;
+                return (
+                  <tbody key={l.itemId} className="border-b border-gray-100 dark:border-white/[0.05]">
+                    <tr>
+                      <td className={TD}>
+                        <p className="font-semibold text-gray-800 dark:text-white/90">{l.order.memberNo || "—"}</p>
+                        <p className="break-words text-theme-xs text-gray-500 dark:text-gray-400">{[optionOf(l), l.order.no].filter(Boolean).join(" · ")}</p>
+                        {l.stale && <p className="text-theme-xs text-error-600">จำนวนที่สั่งเปลี่ยนแล้ว กรุณาจัดใหม่</p>}
+                        {l.order.locked && <p className="text-theme-xs text-gray-500 dark:text-gray-400">จ่ายแล้ว / ออกบิลแล้ว แก้ไม่ได้</p>}
+                      </td>
+                      {wide && <td className={`${TD} whitespace-nowrap text-theme-xs text-gray-500 dark:text-gray-400`}>{new Date(l.order.paidAt).toLocaleString("en-GB", { timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "")}</td>}
+                      <td className={`${TD} text-end tabular-nums`}>{l.qty}</td>
+                      <td className={`${TD} text-end font-semibold tabular-nums ${ship >= 0 ? "" : "text-error-600"}`}>{Number.isNaN(ship) ? "–" : ship}</td>
+                      <td className={`${TD} text-end`}>{cell(l, "hold", "ค้าง")}</td>
+                      <td className={`${TD} text-end`}>{cell(l, "refund", "คืนเงิน")}</td>
+                      {wide && <td className={TD}>{pays ? reason(l) : l.order.locked && l.reason ? BILL2_REASONS[l.reason] : "–"}</td>}
+                    </tr>
+                    {!wide && pays && <tr><td colSpan={5} className="px-1 pb-2">{reason(l)}</td></tr>}
+                  </tbody>
+                );
+              })}
+            </table>
+            <p className="flex justify-between gap-3"><span>คืนเงินตามราคาสินค้า</span><b className="tabular-nums">{baht(refunded * row.price)}</b></p>
+          </ModalBody>
+          <ModalFooter>
+            {error && <p role="alert" className="w-full text-sm text-error-600 sm:mr-auto sm:w-auto">{error}</p>}
+            <Button variant="outline" size="sm" className="flex-1 sm:flex-none" onClick={onClose}>ยกเลิก</Button>
+            <Button size="sm" className="flex-1 sm:flex-none" disabled={!open.length} onClick={save}>บันทึก</Button>
+          </ModalFooter>
+        </ModalPanel>
+      </div>
+    </Modal>
+  );
+}

@@ -5,6 +5,7 @@ import Badge, { BadgeColor } from "../ui/badge/Badge";
 import Button from "../ui/button/Button";
 import { Order, OrderBillState, OrderDetailResponse, OrderEditSaved, OrderItem, OrderListRow, OrderSummaryBoxKind } from "../../interfaces/order.jaonaichan";
 import { getBillSlipObjectUrl, getOrder, patchOrderShipping, reVerifySlip } from "../../services/jaonaichan";
+import { baht } from "../../utils/baht";
 import { formatOrderNo } from "../../utils/orderNo";
 import OrderStatusBadge from "./OrderStatusBadge";
 import { TypeChip, typeLabel } from "./OrderListTable";
@@ -59,7 +60,6 @@ const fmtDateTime = (s?: string | null): string => {
   const m = s?.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : "—";
 };
-const baht = (n: number | string) => `฿${Number(n).toLocaleString()}`;
 
 /** item options as the customer chose them; internal meta (keys starting with "_", e.g. _reduced_stock) is never shown */
 const itemOptions = (item: OrderItem) =>
@@ -73,6 +73,7 @@ const BILL_STATE: Record<OrderBillState, { chip: string; color: BadgeColor; sub:
   none:      { chip: "", color: "light", sub: "ยังไม่ออกบิล" },
   cancelled: { chip: "Cancelled", color: "light", sub: "ยกเลิกแล้ว" },
   offset:    { chip: "หักแล้ว", color: "success", sub: "ไม่ต้องจ่ายเพิ่ม" },   // a merged bill covered by shipping paid before: not money paid
+  "no-payment": { chip: "ไม่ต้องชำระ", color: "success", sub: "ออกบิลแล้ว ไม่มียอดที่ลูกค้าต้องชำระ" },
 };
 
 const REFUND_BOX = "border-error-200 bg-error-50 text-error-700 dark:border-error-500/30 dark:bg-error-500/15 dark:text-error-400";
@@ -87,6 +88,7 @@ const SUMMARY_BOX: Record<OrderSummaryBoxKind, { label: string; cls: string }> =
   draft:        { label: "Bill 2 ยังเป็นร่าง (ลูกค้ายังไม่เห็น)", cls: MUTED_BOX },
   "wait-bill2": { label: "ต้องชำระเพิ่ม", cls: MUTED_BOX },
   cancelled:    { label: "ยกเลิกบิลแล้ว", cls: MUTED_BOX },
+  refund:       { label: "ร้านต้องคืนเงินลูกค้า", cls: REFUND_BOX },
 };
 
 function Section({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
@@ -152,18 +154,26 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
   const upMap: Record<number, number> = bill2.unit_prices ?? {};
   const csMap: Record<number, number> = bill2.china_shipping_by_product ?? {};
   const ifMap: Record<number, number> = bill2.import_fee_by_product ?? {};
+  const esMap: Record<number, number> = bill2.extra_shipping_by_product ?? {};
 
-  const hasData = items.some(i => {
-    const pid = i.product.id;
-    return (upMap[pid] ?? 0) + (csMap[pid] ?? 0) + (ifMap[pid] ?? 0) > 0;
-  }) || (bill2.local_shipping ?? 0) > 0;
+  // The maps are by order item. Old bills are by product: the first line of it takes the amount (after a merge a second one must not count it again).
+  const seen = new Set<number>();
+  const rows = items.map(item => {
+    const pid = item.product.id, first = !seen.has(pid);
+    seen.add(pid);
+    const of = (map: Record<number, number>) => Number(map[item.item_id] ?? (first ? map[pid] : 0) ?? 0);
+    const line = bill2.lines?.[item.item_id] ?? { ship: item.quantity, hold: 0, refund: 0, reason: "", price: 0 };
+    const extra = of(upMap) * line.ship + of(esMap), cs = of(csMap), fee = of(ifMap);   // Extra Items is per shipped piece, the others are line totals
+    return { item, line, extra, cs, fee, total: extra + cs + fee };
+  });
+  const extras = rows.reduce((n, r) => n + r.extra, 0), refund = bill2.refund ?? 0;
+  const hasData = rows.some(r => r.total > 0 || r.line.ship < r.item.quantity) || (bill2.local_shipping ?? 0) > 0;
 
   if (!hasData) {
     return <p className="text-sm text-gray-400 dark:text-gray-500">No Bill 2 data yet.</p>;
   }
 
   const dash = <span className="text-gray-300 dark:text-gray-700">—</span>;
-  const seen = new Set<number>();
 
   return (
     <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-white/[0.05] dark:bg-white/[0.03]">
@@ -173,7 +183,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
             <tr>
               <th className="px-3 py-3 text-left text-theme-xs font-medium text-gray-500 dark:text-gray-400">Product</th>
               <th className="px-3 py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">Qty</th>
-              <th className="px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">Unit Price</th>
+              <th className="px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">Extra</th>
               <th className="px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">China</th>
               <th className="px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">Local</th>
               <th className="px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">Import Fee</th>
@@ -181,20 +191,16 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-white/[0.05]">
-            {items.map(item => {
-              const pid = item.product.id;
-              const first = !seen.has(pid);   // the amounts are per product: a second line of it (after a merge) must not count them again
-              seen.add(pid);
-              const up = first ? upMap[pid] ?? 0 : 0;
-              const cs = first ? csMap[pid] ?? 0 : 0;
-              const fee = first ? ifMap[pid] ?? 0 : 0;
-              const rowTotal = up + cs + fee;
+            {rows.map(({ item, line, extra, cs, fee, total: rowTotal }) => {
               return (
                 <tr key={item.item_id}>
-                  <td className="px-3 py-3 text-theme-sm font-medium text-gray-800 dark:text-white/90">{item.name}</td>
+                  <td className="px-3 py-3 text-theme-sm font-medium text-gray-800 dark:text-white/90">
+                    {item.name}
+                    {line.ship < item.quantity && <span className="block text-theme-xs font-normal text-gray-500 dark:text-gray-400">{[`ส่ง ${line.ship}`, line.hold && `🟠 ค้าง ${line.hold}`, line.refund && `🔴 คืนเงิน ${line.refund}`].filter(Boolean).join(" · ")}</span>}
+                  </td>
                   <td className="px-3 py-3 text-center text-theme-sm text-gray-500 dark:text-gray-400">{item.quantity}</td>
                   <td className="px-3 py-3 text-right text-theme-sm text-gray-500 dark:text-gray-400">
-                    {up > 0 ? `฿${up.toLocaleString()}` : dash}
+                    {extra > 0 ? `฿${extra.toLocaleString()}` : dash}
                   </td>
                   <td className="px-3 py-3 text-right text-theme-sm text-gray-500 dark:text-gray-400">
                     {cs > 0 ? `฿${cs.toLocaleString()}` : dash}
@@ -209,11 +215,16 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
                 </tr>
               );
             })}
+            {refund > 0 && (
+              <tr>
+                <td colSpan={6} className="px-3 py-3 text-theme-sm text-gray-500 dark:text-gray-400">คืนเงินค่าสินค้า</td>
+                <td className="px-3 py-3 text-right text-theme-sm font-medium text-error-600">{baht(-refund)}</td>
+              </tr>
+            )}
             <tr className="border-t border-gray-100 dark:border-white/[0.05] bg-gray-50 dark:bg-white/[0.02]">
               <td colSpan={2} className="px-3 py-3 text-theme-xs font-medium text-gray-500 dark:text-gray-400">Total</td>
               <td className="px-3 py-3 text-right text-theme-sm text-gray-500 dark:text-gray-400">
-                {Object.values(upMap).reduce((s, v) => s + v, 0) > 0
-                  ? `฿${Object.values(upMap).reduce((s, v) => s + v, 0).toLocaleString()}` : dash}
+                {extras > 0 ? `฿${extras.toLocaleString()}` : dash}
               </td>
               <td className="px-3 py-3 text-right text-theme-sm text-gray-500 dark:text-gray-400">
                 {(bill2.china_shipping ?? 0) > 0 ? `฿${Number(bill2.china_shipping).toLocaleString()}` : dash}
@@ -225,7 +236,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
                 {(bill2.import_fee ?? 0) > 0 ? `฿${Number(bill2.import_fee).toLocaleString()}` : dash}
               </td>
               <td className="px-3 py-3 text-right text-theme-sm font-semibold text-gray-800 dark:text-white/90">
-                ฿{Number(bill2.amount).toLocaleString()}
+                {baht(Number(bill2.amount))}
               </td>
             </tr>
           </tbody>

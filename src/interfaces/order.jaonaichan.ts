@@ -4,7 +4,7 @@
 
 import type { InvoiceLineItem } from './invoice.jaonaichan'
 
-export type BillStatus = 'pending' | 'submitted' | 'paid' | 'cancelled' | 'draft'
+export type BillStatus = 'pending' | 'submitted' | 'paid' | 'cancelled' | 'draft' | 'no-payment' // no-payment = a published Thai bill of 0 or less
 export type OrderStatus = string // wc statuses e.g. 'processing' | 'completed' | 'on-hold' | ...
 
 export interface Pagination {
@@ -51,6 +51,11 @@ export interface Bill {
     import_fee_by_product?: Record<number, number>
     local_shipping?: number
     extra_shipping_by_product?: Record<number, number>
+    published_at?: string
+    /** bill 2, by order item: pieces shipped / held / refunded (price = per refunded piece) */
+    lines?: Record<number, { ship: number; hold: number; refund: number; reason: string; price: number }>
+    /** bill 2: money for the refunded pieces, already taken off amount */
+    refund?: number
     /** this order's Bill 2 is the merge's bill: Bill 2 Unit Prices must not price it (absent on an older server = false) */
     merged?: boolean
 }
@@ -225,8 +230,8 @@ export interface OrderExportResponse {
 // GET /orders/{id}
 // =============================================================================
 
-/** state of one bill as the server reads it (Orders_List_API::bill_state); offset = a merged bill covered by shipping already paid ("หักแล้ว", not money paid) */
-export type OrderBillState = 'paid' | 'verify' | 'pending' | 'draft' | 'none' | 'cancelled' | 'offset'
+/** state of one bill as the server reads it (Orders_List_API::bill_state); offset = a merged bill covered by shipping already paid ("หักแล้ว", not money paid); no-payment = a published Thai bill of 0 or less */
+export type OrderBillState = 'paid' | 'verify' | 'pending' | 'draft' | 'none' | 'cancelled' | 'offset' | 'no-payment'
 
 /** detail.merge / list.merge: the main order of a merge (Merge_Write_API::info) */
 export interface OrderMergeInfo {
@@ -257,7 +262,7 @@ export interface OrderBillLine {
 }
 
 /** The order drawer's summary line (business-rules §4): one coloured box */
-export type OrderSummaryBoxKind = 'due' | 'verify' | 'paid' | 'draft' | 'wait-bill2' | 'cancelled'
+export type OrderSummaryBoxKind = 'due' | 'verify' | 'paid' | 'draft' | 'wait-bill2' | 'cancelled' | 'refund'
 
 export interface OrderHistoryEntry {
     id: number                    // order note id; 0 = the order's creation

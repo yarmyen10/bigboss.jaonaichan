@@ -66,7 +66,7 @@ const trackingUrl = (carrier: string, number: string): string | null => {
 };
 
 function getOrderPaidAt(order: Order): Date | null {
-    const str = order.is_rts ? order.bill1?.paid_at : order.bill2?.paid_at;
+    const str = order.is_rts ? order.bill1?.paid_at : order.bill2?.paid_at || order.bill2?.published_at;   // nothing to pay: the queue starts when the bill was issued
     return str ? new Date(str) : null;
 }
 
@@ -343,7 +343,7 @@ export default function BarcodePack() {
                 return;
             }
             if (res.items.length === 0) {
-                setItemsError('No items found for this order.');
+                setItemsError('No items to ship in this order.');
             } else {
                 setItems(res.items.map(item => {
                     const m = order?.items?.find(oi => oi.item_id === item.order_item_id);

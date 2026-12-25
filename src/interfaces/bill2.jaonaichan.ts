@@ -5,8 +5,20 @@ export type Bill2Field = "china" | "import" | "extraItems" | "extraShipping";
 /** What is entered for ONE piece, whole baht. null = left empty; the server takes that for china / import only, and refuses to publish it. */
 export type Bill2Cells = Record<Bill2Field, number | null>;
 
+/** Every ordered piece is in one of them; ship + hold + refund = qty. */
+export type Bill2Part = "ship" | "hold" | "refund";
+
+/** Why pieces are refunded; the customer reads it. Codes of the server (theme bill2_api.php REASONS). */
+export const BILL2_REASONS = { out: "สินค้าหมด", damaged: "สินค้าเสียหาย", short: "ร้านส่งไม่ครบ" };
+export type Bill2Reason = keyof typeof BILL2_REASONS;
+
+/** One order item split by hand. reason "" = nothing is refunded */
+export interface Bill2Split extends Record<Bill2Part, number> {
+  reason: Bill2Reason | "";
+}
+
 /** Product + its price in the China bill: options of the same price share a row. */
-export interface Bill2Row extends Bill2Cells {
+export interface Bill2Row extends Bill2Cells, Record<Bill2Part, number> {
   /** "product id:price in satang" */
   key: string;
   sku: string;
@@ -19,11 +31,20 @@ export interface Bill2Row extends Bill2Cells {
   /** pieces in orders whose Bill 1 is paid */
   qty: number;
   defaults: { china: number; import: number };
+  /** options a confirmed Purchase Order got too few of. over = pieces neither bought nor refunded: the admin split them so */
+  po: { option: string; got: number; short: number; over: number }[];
 }
 
-/** Line totals (per piece × qty); goods = what Bill 1 took for the line. */
-export interface Bill2Line extends Record<Bill2Field, number> {
+/** Line totals (per piece × ship); goods = what Bill 1 took for the line, all pieces. */
+export interface Bill2Line extends Record<Bill2Field, number>, Bill2Split {
   itemId: number;
+  /** the row it is entered in, null = a product of no row */
+  key: string | null;
+  refundAmount: number;
+  /** split by hand, not by the Purchase Order */
+  edited: boolean;
+  /** the quantity was edited after it was split */
+  stale: boolean;
   name: string;
   option: string;
   image: string;
@@ -36,12 +57,18 @@ export interface Bill2Order extends Record<Bill2Field, number> {
   no: string;
   memberNo: number;
   name: string;
-  /** new = the customer does not see it · edited = sees the amount from before the edit · verify = slip sent */
-  state: "new" | "edited" | "published" | "verify" | "paid";
+  /** when Bill 1 was paid: ISO, UTC */
+  paidAt: string;
+  /** new = the customer does not see it · edited = sees the amount from before the edit · verify = slip sent · packed = nothing to pay, and packing has begun */
+  state: "new" | "edited" | "published" | "verify" | "paid" | "packed";
+  /** nothing here changes this bill any more */
+  locked: boolean;
   /** why publishing leaves it alone, null = it does not */
   block: string | null;
   canRecall: boolean;
+  /** below 0 = the shop owes it to the customer */
   amount: number;
+  refundAmount: number;
   /** what the customer sees now, null = nothing */
   customerAmount: number | null;
   lines: Bill2Line[];
@@ -74,6 +101,8 @@ export interface Bill2Request {
   /** null = the default */
   localShipping?: number | null;
   rows?: Record<string, Bill2Cells>;
+  /** by order item, what was split by hand since the last save; draft and publish are refused without it */
+  lines?: Record<string, Bill2Split>;
   /** recall: only this order */
   orderId?: number;
 }
