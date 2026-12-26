@@ -54,6 +54,8 @@ export interface Bill {
     published_at?: string
     /** bill 2, by order item: pieces shipped / held / refunded (price = per refunded piece) */
     lines?: Record<number, { ship: number; hold: number; refund: number; reason: string; price: number }>
+    /** bill 2: pieces an earlier round ("25") held back, bought in order `no`. Line totals; in amount, china_shipping, import_fee and refund, not in the maps by item. */
+    carry?: { item_id: number; no: string; from: string; name: string; ship: number; hold: number; refund: number; reason: string; price: number; china: number; import: number; extraItems: number; extraShipping: number }[]
     /** bill 2: money for the refunded pieces, already taken off amount */
     refund?: number
     /** this order's Bill 2 is the merge's bill: Bill 2 Unit Prices must not price it (absent on an older server = false) */

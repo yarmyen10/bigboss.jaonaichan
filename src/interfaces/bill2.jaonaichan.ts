@@ -52,12 +52,20 @@ export interface Bill2Line extends Record<Bill2Field, number>, Bill2Split {
   image: string;
   qty: number;
   goods: number;
+  /** only pieces an earlier round ("25") held back, the rest of this block with it. They can be on the Bill 2 of the customer's order in this round, which did not sell them. */
+  from?: string;
+  /** the order they were bought in */
+  no?: string;
+  /** when its Bill 1 was paid: ISO, UTC. Only while the line can change. */
+  paidAt?: string;
+  /** nothing here changes this line any more */
+  locked?: boolean;
 }
 
 export interface Bill2Order extends Record<Bill2Field, number> {
   /** with `extra` it names the bill: one order can have several */
   id: number;
-  /** null = the order's own Bill 2 · else a bill of pieces an earlier round held back, issued on the order they were bought in: its number, 0 = not issued yet */
+  /** null = the order's own Bill 2 (it can carry pieces an earlier round held back, see Bill2Line.from) · else a bill of only such pieces, issued on the order they were bought in: its number, 0 = not issued yet */
   extra: number | null;
   /** only with extra: the round ("25") the pieces were held back in */
   from?: string;

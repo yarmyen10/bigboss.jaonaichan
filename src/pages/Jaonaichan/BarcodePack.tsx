@@ -21,10 +21,6 @@ import type { BarcodeOrderItem, TrackingParcel } from '../../interfaces/barcode.
 import type { Lot } from '../../interfaces/lot.jaonaichan';
 import type { Order } from '../../interfaces/order.jaonaichan';
 
-interface EnhancedBarcodeOrderItem extends BarcodeOrderItem {
-    sku?: string;
-    image?: string | null;
-}
 
 const SCANNER_ELEMENT_ID = 'barcode-pack-reader';
 const PACKED_STATUSES = new Set(['packed', 'wait-tracking', 'tracked', 'wait-shipping', 'shipped']);
@@ -200,7 +196,7 @@ export default function BarcodePack() {
     const [selectedLotId, setSelectedLotId] = useState<number | null>(null);
     const [creatingLot, setCreatingLot] = useState(false);
 
-    const [items, setItems] = useState<EnhancedBarcodeOrderItem[]>([]);
+    const [items, setItems] = useState<BarcodeOrderItem[]>([]);
     const [scanned, setScanned] = useState<Record<number, string[]>>({});
     const [loadingItems, setLoadingItems] = useState(false);
     const [itemsError, setItemsError] = useState('');
@@ -222,7 +218,7 @@ export default function BarcodePack() {
     const inlineScanRef = useRef<HTMLInputElement>(null);
     const [searchParams, setSearchParams] = useSearchParams();
     const scannerRef = useRef<Html5Qrcode | null>(null);
-    const itemsRef = useRef<EnhancedBarcodeOrderItem[]>([]);
+    const itemsRef = useRef<BarcodeOrderItem[]>([]);
     const scannedRef = useRef<Record<number, string[]>>({});
     const filteredOrdersRef = useRef<Order[]>([]);
     const selectedOrderRef = useRef<Order | null>(null);
@@ -355,7 +351,7 @@ export default function BarcodePack() {
             } else {
                 setItems(res.items.map(item => {
                     const m = order?.items?.find(oi => oi.item_id === item.order_item_id);
-                    return { ...item, sku: m?.product?.sku, image: m?.product?.image?.thumbnail };
+                    return m ? { ...item, sku: m.product?.sku, image: m.product?.image?.thumbnail } : item;
                 }));
             }
             if (order && isDone(order)) {
@@ -554,7 +550,10 @@ export default function BarcodePack() {
                 ? <img src={item.image} alt="" className="mx-auto h-9 w-9 rounded object-cover bg-gray-100 dark:bg-gray-800" />
                 : <div className="mx-auto flex h-9 w-9 items-center justify-center rounded bg-gray-100 text-gray-400 dark:bg-gray-800">-</div>,
             code:   <span className="font-mono text-xs text-gray-700 dark:text-gray-300">{item.sku || '-'}</span>,
-            name:   <p className="text-sm text-gray-800 dark:text-white/90 line-clamp-2">{item.name}</p>,
+            name:   <>
+                <p className="text-sm text-gray-800 dark:text-white/90 line-clamp-2">{item.name}</p>
+                {!!item.held && <p className="text-theme-xs font-medium text-success-700 dark:text-success-400">🟢 ของค้างจากรอบก่อน {item.held} ชิ้น</p>}
+            </>,
             qty:    <div className="text-center"><Badge color={done ? 'primary' : 'light'} size="sm">{isPacked ? item.qty : scannedCount}/{item.qty}</Badge></div>,
             action: (
                 <div className="text-center">

@@ -166,10 +166,13 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
     const of = (map: Record<number, number>) => Number(map[item.item_id] ?? (first ? map[pid] : 0) ?? 0);
     const line = bill2.lines?.[item.item_id] ?? { ship: item.quantity, hold: 0, refund: 0, reason: "", price: 0 };
     const extra = of(upMap) * line.ship + of(esMap), cs = of(csMap), fee = of(ifMap);   // Extra Items is per shipped piece, the others are line totals
-    return { item, line, extra, cs, fee, total: extra + cs + fee };
-  });
+    return { id: item.item_id, name: item.name, from: "", qty: item.quantity, line, extra, cs, fee, total: extra + cs + fee };
+  }).concat((bill2.carry ?? []).map(l => {   // held pieces of an earlier order: line totals, not in the maps
+    const extra = l.extraItems + l.extraShipping;
+    return { id: l.item_id, name: l.name, from: `ของค้างจากรอบ ${l.from} · ${l.no}`, qty: l.ship + l.hold + l.refund, line: l, extra, cs: l.china, fee: l.import, total: extra + l.china + l.import };
+  }));
   const extras = rows.reduce((n, r) => n + r.extra, 0), refund = bill2.refund ?? 0;
-  const hasData = rows.some(r => r.total > 0 || r.line.ship < r.item.quantity) || (bill2.local_shipping ?? 0) > 0;
+  const hasData = rows.some(r => r.total > 0 || r.line.ship < r.qty) || (bill2.local_shipping ?? 0) > 0;
 
   if (!hasData) {
     return <p className="text-sm text-gray-400 dark:text-gray-500">No Bill 2 data yet.</p>;
@@ -193,14 +196,15 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100 dark:divide-white/[0.05]">
-            {rows.map(({ item, line, extra, cs, fee, total: rowTotal }) => {
+            {rows.map(({ id, name, from, qty, line, extra, cs, fee, total: rowTotal }) => {
               return (
-                <tr key={item.item_id}>
+                <tr key={id}>
                   <td className="px-3 py-3 text-theme-sm font-medium text-gray-800 dark:text-white/90">
-                    {item.name}
-                    {line.ship < item.quantity && <span className="block text-theme-xs font-normal text-gray-500 dark:text-gray-400">{[`ส่ง ${line.ship}`, line.hold && `🟠 ค้าง ${line.hold}`, line.refund && `🔴 คืนเงิน ${line.refund}`].filter(Boolean).join(" · ")}</span>}
+                    {name}
+                    {from && <span className="block text-theme-xs font-normal text-success-700 dark:text-success-400">{from}</span>}
+                    {line.ship < qty && <span className="block text-theme-xs font-normal text-gray-500 dark:text-gray-400">{[`ส่ง ${line.ship}`, line.hold && `🟠 ค้าง ${line.hold}`, line.refund && `🔴 คืนเงิน ${line.refund}`].filter(Boolean).join(" · ")}</span>}
                   </td>
-                  <td className="px-3 py-3 text-center text-theme-sm text-gray-500 dark:text-gray-400">{item.quantity}</td>
+                  <td className="px-3 py-3 text-center text-theme-sm text-gray-500 dark:text-gray-400">{qty}</td>
                   <td className="px-3 py-3 text-right text-theme-sm text-gray-500 dark:text-gray-400">
                     {extra > 0 ? `฿${extra.toLocaleString()}` : dash}
                   </td>

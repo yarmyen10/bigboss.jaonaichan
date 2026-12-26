@@ -34,7 +34,7 @@ const optionOf = (line: RowLine) => (line.option === "-" ? "" : line.option);
  */
 export default function Bill2SplitDialog({ row, lines, onSave, onClose }: { row: Bill2Row; lines: RowLine[]; onSave: (split: [number, Bill2Split][]) => void; onClose: () => void }) {
   const wide = useMinWidth(640);
-  const open = lines.filter(l => !l.order.locked);
+  const open = lines.filter(l => !l.locked);
   const options = [...new Set(open.map(optionOf))];
   const [draft, setDraft] = useState<Record<number, Draft>>(() => Object.fromEntries(open.map(l => [l.itemId, { hold: String(l.hold), refund: String(l.refund), reason: l.reason || "out" }])));
   const [option, setOption] = useState<string | null>(null);   // null = every option of the row
@@ -69,11 +69,11 @@ export default function Bill2SplitDialog({ row, lines, onSave, onClose }: { row:
     if (!same) onSave(split);
     onClose();
   };
-  const refunded = lines.reduce((n, l) => n + (l.order.locked ? l.refund : count(draft[l.itemId].refund) || 0), 0);
+  const refunded = lines.reduce((n, l) => n + (l.locked ? l.refund : count(draft[l.itemId].refund) || 0), 0);
 
-  const reason = (l: RowLine) => <ReasonSelect value={draft[l.itemId].reason} label={`เหตุผลคืนเงิน ${l.order.no}`} className="w-full" onChange={r => set(l, { reason: r })} />;
-  const cell = (l: RowLine, part: "hold" | "refund", label: string) => (l.order.locked ? <span className="tabular-nums">{l[part]}</span>
-    : <div className="ml-auto w-14 sm:w-16"><Input inputMode="numeric" aria-label={`${label} ${l.order.no}${optionOf(l) && ` ${optionOf(l)}`}`} className={CELL} value={draft[l.itemId][part]} error={bad(l)} onFocus={e => e.target.select()} onChange={e => set(l, { [part]: e.target.value.trim() })} /></div>);
+  const reason = (l: RowLine) => <ReasonSelect value={draft[l.itemId].reason} label={`เหตุผลคืนเงิน ${l.no}`} className="w-full" onChange={r => set(l, { reason: r })} />;
+  const cell = (l: RowLine, part: "hold" | "refund", label: string) => (l.locked ? <span className="tabular-nums">{l[part]}</span>
+    : <div className="ml-auto w-14 sm:w-16"><Input inputMode="numeric" aria-label={`${label} ${l.no}${optionOf(l) && ` ${optionOf(l)}`}`} className={CELL} value={draft[l.itemId][part]} error={bad(l)} onFocus={e => e.target.select()} onChange={e => set(l, { [part]: e.target.value.trim() })} /></div>);
 
   return (
     <Modal isOpen onClose={onClose} className="m-4 max-w-2xl">
@@ -116,22 +116,22 @@ export default function Bill2SplitDialog({ row, lines, onSave, onClose }: { row:
                 </tr>
               </thead>
               {lines.map(l => {
-                const d = draft[l.itemId], ship = l.order.locked ? l.ship : shipped(l, d), pays = !l.order.locked && count(d.refund) > 0;
+                const d = draft[l.itemId], ship = l.locked ? l.ship : shipped(l, d), pays = !l.locked && count(d.refund) > 0;
                 return (
-                  <tbody key={`${l.itemId}/${l.order.extra}`} className="border-b border-gray-100 dark:border-white/[0.05]">
+                  <tbody key={`${l.itemId}/${l.order.id}/${l.order.extra}`} className="border-b border-gray-100 dark:border-white/[0.05]">
                     <tr>
                       <td className={TD}>
                         <p className="font-semibold text-gray-800 dark:text-white/90">{l.order.memberNo || "—"}</p>
-                        <p className="break-words text-theme-xs text-gray-500 dark:text-gray-400">{[optionOf(l), l.order.no].filter(Boolean).join(" · ")}</p>
+                        <p className="break-words text-theme-xs text-gray-500 dark:text-gray-400">{[optionOf(l), l.no].filter(Boolean).join(" · ")}{l.no !== l.order.no && ` → บิล 2 ของ ${l.order.no}`}</p>
                         {l.stale && <p className="text-theme-xs text-error-600">จำนวนที่สั่งเปลี่ยนแล้ว กรุณาจัดใหม่</p>}
-                        {l.order.locked && <p className="text-theme-xs text-gray-500 dark:text-gray-400">จ่ายแล้ว / ออกบิลแล้ว แก้ไม่ได้</p>}
+                        {l.locked && <p className="text-theme-xs text-gray-500 dark:text-gray-400">จ่ายแล้ว / ออกบิลแล้ว แก้ไม่ได้</p>}
                       </td>
-                      {wide && <td className={`${TD} whitespace-nowrap text-theme-xs text-gray-500 dark:text-gray-400`}>{new Date(l.order.paidAt).toLocaleString("en-GB", { timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "")}</td>}
+                      {wide && <td className={`${TD} whitespace-nowrap text-theme-xs text-gray-500 dark:text-gray-400`}>{new Date(l.paidAt).toLocaleString("en-GB", { timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "")}</td>}
                       <td className={`${TD} text-end tabular-nums`}>{l.qty}</td>
                       <td className={`${TD} text-end font-semibold tabular-nums ${ship >= 0 ? "" : "text-error-600"}`}>{Number.isNaN(ship) ? "–" : ship}</td>
                       <td className={`${TD} text-end`}>{cell(l, "hold", "ค้าง")}</td>
                       <td className={`${TD} text-end`}>{cell(l, "refund", "คืนเงิน")}</td>
-                      {wide && <td className={TD}>{pays ? reason(l) : l.order.locked && l.reason ? BILL2_REASONS[l.reason] : "–"}</td>}
+                      {wide && <td className={TD}>{pays ? reason(l) : l.locked && l.reason ? BILL2_REASONS[l.reason] : "–"}</td>}
                     </tr>
                     {!wide && pays && <tr><td colSpan={5} className="px-1 pb-2">{reason(l)}</td></tr>}
                   </tbody>

@@ -14,8 +14,8 @@ const toNumber = (text: string, empty: number | null) => (text === "" ? empty : 
 type Edits = Record<string, string>;
 type Lines = Record<string, Bill2Split | null>;
 
-/** A customer's line of a row, as it is split now; byHand = the admin set it, saved or not. */
-export type RowLine = Bill2Line & { order: Bill2Order; byHand: boolean };
+/** A customer's line of a row, as it is split now, on the bill `order`; no / paidAt = of the order it was bought in, byHand = the admin set it, saved or not. */
+export type RowLine = Bill2Line & { order: Bill2Order; no: string; paidAt: string; locked: boolean; byHand: boolean };
 
 /**
  * One round: what the server has, what the admin typed on top of it (edits: only the fields that differ, as text), and what the bills come to with both.
@@ -78,18 +78,18 @@ export function useBill2Round(round: string) {
     if (line.key === null) continue;
     const list = rowLines.get(line.key) ?? [];
     if (!list.length) rowLines.set(line.key, list);
-    const set = order.locked ? undefined : lines[line.itemId];   // of held pieces one part can be on a paid bill, the rest still open
-    list.push({ ...line, ...set, order, byHand: !order.locked && (set === undefined ? line.edited || line.stale : set !== null) });
+    const locked = order.locked || !!line.locked, set = locked ? undefined : lines[line.itemId];   // of held pieces one part can be on a paid bill, the rest still open
+    list.push({ ...line, ...set, order, no: line.no ?? order.no, paidAt: line.paidAt ?? order.paidAt, locked, byHand: !locked && (set === undefined ? line.edited || line.stale : set !== null) });
   }
   // who keeps a piece longest comes first, as the server gives them out: a bill the customer has seen, then the time Bill 1 was paid
-  for (const list of rowLines.values()) list.sort((a, b) => Number(a.order.state === "new") - Number(b.order.state === "new") || a.order.paidAt.localeCompare(b.order.paidAt) || a.order.id - b.order.id);
+  for (const list of rowLines.values()) list.sort((a, b) => Number(a.order.state === "new") - Number(b.order.state === "new") || a.paidAt.localeCompare(b.paidAt) || a.order.id - b.order.id);
   const linesOf = (row: Bill2Row) => rowLines.get(row.key) ?? [];
   const ships = (row: Bill2Row) => linesOf(row).some(l => l.ship > 0);
   const split = (values: [itemId: number, value: Bill2Split][]) => setLines(old => ({ ...old, ...Object.fromEntries(values) }));
   /** Takes what was set by hand off these rows, so the Purchase Order decides again; what was never saved is just forgotten. */
   const unsplit = (rows: Bill2Row[]) => {
     const saved = new Set((data?.orders ?? []).flatMap(o => o.lines).filter(l => l.edited || l.stale).map(l => l.itemId));
-    const ids = rows.flatMap(linesOf).filter(l => !l.order.locked).map(l => l.itemId);   // a locked line can be open in the other tab, under the same item
+    const ids = rows.flatMap(linesOf).filter(l => !l.locked).map(l => l.itemId);   // a locked line can be open in the other tab, under the same item
     setLines(old => {
       const next = { ...old };
       for (const id of ids) if (saved.has(id)) next[id] = null; else delete next[id];

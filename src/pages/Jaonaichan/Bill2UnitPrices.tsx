@@ -193,11 +193,11 @@ export default function Bill2UnitPrices() {
     </>
   );
   /** Every line of the row that can still change; from then on it stays as set, whatever the Purchase Order says, until it is put back. */
-  const setAll = (row: Bill2Row, part: Bill2Part, reason: Bill2Reason = "out") => b.split(b.linesOf(row).filter(l => !l.order.locked)
+  const setAll = (row: Bill2Row, part: Bill2Part, reason: Bill2Reason = "out") => b.split(b.linesOf(row).filter(l => !l.locked)
     .map((l): [number, Bill2Split] => [l.itemId, { ship: 0, hold: 0, refund: 0, [part]: l.qty, reason: part === "refund" ? reason : "" }]));
   const status = (row: Bill2Row) => {
-    const now = statusOf(row), lines = b.linesOf(row), locked = lines.every(l => l.order.locked);
-    const reasons = new Set(lines.filter(l => !l.order.locked).map(l => l.reason));
+    const now = statusOf(row), lines = b.linesOf(row), locked = lines.every(l => l.locked);
+    const reasons = new Set(lines.filter(l => !l.locked).map(l => l.reason));
     return (
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 lg:block">
         <select aria-label={`สถานะ ${rowName(row)}`} value={now} disabled={locked} onChange={e => setAll(row, e.target.value as Bill2Part)} className={`${SELECT} ${SELECT_TINT[now]} min-w-0 flex-1`}>
