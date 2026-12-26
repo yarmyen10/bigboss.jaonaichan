@@ -89,7 +89,7 @@ export function useBill2Round(round: string) {
   /** Takes what was set by hand off these rows, so the Purchase Order decides again; what was never saved is just forgotten. */
   const unsplit = (rows: Bill2Row[]) => {
     const saved = new Set((data?.orders ?? []).flatMap(o => o.lines).filter(l => l.edited || l.stale).map(l => l.itemId));
-    const ids = rows.flatMap(linesOf).map(l => l.itemId);
+    const ids = rows.flatMap(linesOf).filter(l => !l.order.locked).map(l => l.itemId);   // a locked line can be open in the other tab, under the same item
     setLines(old => {
       const next = { ...old };
       for (const id of ids) if (saved.has(id)) next[id] = null; else delete next[id];
