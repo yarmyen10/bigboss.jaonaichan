@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Modal } from "../ui/modal";
+import { AlertModal } from "../ui/modal/AlertModal";
 import Badge, { BadgeColor } from "../ui/badge/Badge";
 import Button from "../ui/button/Button";
-import { Order, OrderBillState, OrderDetailResponse, OrderEditSaved, OrderItem, OrderListRow, OrderSummaryBoxKind } from "../../interfaces/order.jaonaichan";
-import { getBillSlipObjectUrl, getOrder, patchOrderShipping, reVerifySlip } from "../../services/jaonaichan";
+import { Order, OrderBillState, OrderDetailResponse, OrderEditSaved, OrderExtraBill, OrderItem, OrderListRow, OrderSummaryBoxKind } from "../../interfaces/order.jaonaichan";
+import { getBillSlipObjectUrl, getOrder, patchOrderShipping, reVerifySlip, reviewExtraBill } from "../../services/jaonaichan";
 import { baht } from "../../utils/baht";
 import { formatOrderNo } from "../../utils/orderNo";
 import OrderStatusBadge from "./OrderStatusBadge";
@@ -28,6 +29,7 @@ interface OrderDetailsProps {
   onInvoice?: (o: Order) => void;
   onUpdateStatus?: (o: Order) => void;
   onPack?: (o: Order) => void;
+  onExtraReviewed?: (message: string) => void;   // an extra Thai bill was settled or its slip refused; without it the drawer has no buttons for that
   // ยกเลิกบิล / ↺ กู้คืนบิล (business-rules §5): the page opens its confirm dialog; shown only when the server says can_cancel / can_restore
   onCancelBill?: (t: OrderBillTarget) => void;
   onRestoreBill?: (t: OrderBillTarget) => void;
@@ -248,7 +250,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
 
 // The order drawer (business-rules §4): right side on tablet/desktop, full screen on a phone. Money, the summary box,
 // "ลูกค้าเห็น" and the history come from the server (GET /orders/{id} detail{}) — the same helper as the list.
-export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onCancelBill, onRestoreBill, reloadKey = 0, onUnmerge, onOpenOrder, onRefundDone, onEditSaved, editOnOpen = false }: OrderDetailsProps) {
+export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onExtraReviewed, onCancelBill, onRestoreBill, reloadKey = 0, onUnmerge, onOpenOrder, onRefundDone, onEditSaved, editOnOpen = false }: OrderDetailsProps) {
   const [loaded, setDetail] = useState<OrderDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -260,6 +262,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const [lightbox, setLightbox] = useState<OrderItem | null>(null);
   const [reVerifying, setReVerifying] = useState(false);
   const [reVerifyError, setReVerifyError] = useState<string | null>(null);
+  const [review, setReview] = useState<{ action: "paid" | "reject"; bill: OrderExtraBill } | null>(null);
 
   const [showBill2, setShowBill2] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -293,7 +296,10 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const items: OrderItem[] = detail?.items ?? [];
   const meta = detail?.detail ?? null;
   const lines = meta?.merge && meta.bill_lines?.length ? meta.bill_lines : null;   // a merge's own bill list; every other order keeps its two bills as they were
-  const extraKey = (lines ?? []).flatMap(l => l.slip && !(l.slip.order_id === displayed?.id && l.slip.bill <= 2) ? [`${l.slip.order_id}/${l.slip.bill}`] : []).join(",");
+  const extraKey = [
+    ...(lines ?? []).flatMap(l => l.slip && !(l.slip.order_id === displayed?.id && l.slip.bill <= 2) ? [`${l.slip.order_id}/${l.slip.bill}`] : []),
+    ...(meta?.extras ?? []).flatMap(b => b.slip ? [`${displayed?.id}/${b.n}`] : []),
+  ].join(",");
 
   useEffect(() => {
     setExtraSlips({});
@@ -385,6 +391,25 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
     }
   };
 
+  const handleReview = async () => {
+    if (!displayed || !review) return;
+    const { action, bill } = review;
+    setReview(null);
+    setReVerifying(true);
+    setReVerifyError(null);
+    try {
+      const res = await reviewExtraBill(displayed.id, bill.n, action);
+      if ("success" in res) { setReVerifyError(res.message); setDetail(await getOrder(displayed.id)); return; }   // refused: somebody was faster
+      setDetail(res);
+      onExtraReviewed?.(`${bill.name}: ${action === "paid" ? "ยืนยันรับเงินแล้ว" : "สลิปไม่ผ่าน ลูกค้าส่งใหม่ได้"}`);
+    } catch (err) {
+      console.error("review extra bill", err);
+      setReVerifyError("ทำรายการไม่สำเร็จ กรุณาลองใหม่");
+    } finally {
+      setReVerifying(false);
+    }
+  };
+
   const handleEditShipping = () => {
     if (!displayed || !displayed.shipping) return;
     setShippingInput({
@@ -419,11 +444,11 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const editable = displayed.status !== "completed" && !isMerged;
   const merge = meta?.merge ?? null;
   const refundDone = Boolean(merge && merge.refund_due <= 0 && merge.refund_done_at);
-  const packable = (displayed.status === "paid-1" && !!displayed.is_rts) || displayed.status === "paid-2";
+  const packable = (displayed.status === "paid-1" && !!displayed.is_rts) || displayed.status === "paid-2" || displayed.extra_pack === "pack";
   const canCancel = Boolean(onCancelBill && meta?.can_cancel);
   const canRestore = Boolean(onRestoreBill && meta?.can_restore);
   const canEditFlow = Boolean(onEditSaved && meta && !isMerged);
-  const cancelWhy = onCancelBill && meta && !meta.can_cancel && merge?.can_unmerge ? meta.cancel_block_reason : null;   // the main order of a merge: unmerge first (when it no longer can be, the unmerge reason says why)
+  const cancelWhy = onCancelBill && meta && !meta.can_cancel && (!merge || merge.can_unmerge) ? meta.cancel_block_reason : null;   // the main order of a merge: unmerge first (when it no longer can be, the unmerge reason says why) · extra Thai bills: take them back first
   const hasFooter = Boolean(onInvoice || onUpdateStatus || (onPack && packable) || canCancel || canRestore || canEditFlow);
   const billTarget = (): OrderBillTarget => ({
     id: displayed.id,
@@ -437,12 +462,17 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const billLabel = (n: 1 | 2) => displayed.is_rts ? "Bill" : n === 1 ? "Bill 1 · บิลจีน" : "Bill 2 · บิลไทย";
   const slipOf = (s: { order_id: number; bill: number }) => s.order_id === displayed.id && s.bill <= 2 ? (s.bill === 1 ? slip1 : slip2) : extraSlips[`${s.order_id}/${s.bill}`] ?? null;
   // one row per bill: the merge's own list (labels, bills brought from other orders, "หักแล้ว") or the order's Bill 1 / Bill 2
-  const billRows = !meta ? [] : lines
+  type BillRow = { key: string; n: number; label: string; state: OrderBillState; paidAt: string | null; note: string; amount: number; slip: string | null; reVerify: 1 | 2 | null; extra?: OrderExtraBill };
+  const extraRows: BillRow[] = (meta?.extras ?? []).map(b => ({ key: `extra-${b.n}`, n: b.n, label: b.name, state: b.state, paidAt: b.paid_at, amount: b.amount,
+    note: b.recalled ? " · ถูกดึงกลับระหว่างตรวจสลิป กรุณาตรวจว่าลูกค้าโอนแล้วหรือไม่" : ` · ของค้างจากรอบ ${b.from}${b.sent_at ? " · ส่งแล้ว" : ""}`,
+    slip: extraSlips[`${displayed.id}/${b.n}`] ?? null, reVerify: null, extra: b }));
+  const ownRows: BillRow[] = !meta ? [] : lines
     ? lines.map((l, i) => ({ key: `${l.order_id}-${l.n}-${i}`, n: l.n, label: l.label, state: l.state, paidAt: l.paid_at, note: l.note ? ` · ${l.note}` : "", amount: l.amount,
         slip: l.slip ? slipOf(l.slip) : null, reVerify: l.state === "verify" && l.order_id === displayed.id && l.n <= 2 ? (l.n as 1 | 2) : null }))
     : meta.bills.map(b => ({ key: String(b.n), n: b.n, label: billLabel(b.n), state: b.state, paidAt: b.paid_at, amount: b.amount,
         note: [b.n === 1 && itemDiscount > 0 ? `ส่วนลด ${baht(itemDiscount)}` : "", b.note].filter(Boolean).map(t => ` · ${t}`).join(""),
         slip: b.n === 1 ? slip1 : slip2, reVerify: (b.n === 1 ? displayed.bill1 : displayed.bill2).status === "submitted" ? b.n : null }));
+  const billRows = [...ownRows, ...extraRows];
   const lightboxImg = lightbox ? (lightbox.product.image?.large ?? lightbox.product.image?.full ?? lightbox.product.image?.medium ?? lightbox.product.image?.thumbnail ?? null) : null;
 
   const loadingOrError = loadError ? (
@@ -605,7 +635,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
                         <div className="min-w-0 flex-1">
                           <p className="text-sm font-medium text-gray-800 dark:text-white/90">{b.label}</p>
                           <p className="text-theme-xs text-gray-500 dark:text-gray-400">{b.state === "paid" && b.paidAt ? `จ่าย ${fmtDateTime(b.paidAt)}` : st.sub}{b.note}</p>
-                          {slip && (
+                          {slip && !b.extra && (
                             <div className="flex flex-wrap gap-x-4">
                               <button type="button" onClick={() => setPreviewUrl(slip)} className="h-10 text-sm text-brand-500 hover:text-brand-600">ดูสลิป</button>
                               {b.reVerify && (
@@ -618,6 +648,17 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
                         </div>
                         {st.chip && <Badge size="sm" color={st.color}>{st.chip}</Badge>}
                         <span className="w-20 shrink-0 text-end text-sm font-semibold text-gray-800 dark:text-white/90">{b.state === "none" ? "—" : baht(b.amount)}</span>
+                        {b.extra && (
+                          <div className="flex w-full flex-wrap gap-x-4">
+                            {slip && <button type="button" onClick={() => setPreviewUrl(slip)} className="h-10 text-sm text-brand-500 hover:text-brand-600">ดูสลิป</button>}
+                            {onExtraReviewed && (b.state === "verify" || b.state === "pending") && (
+                              <button type="button" onClick={() => setReview({ action: "paid", bill: b.extra! })} disabled={reVerifying} className="h-10 text-sm text-brand-500 hover:text-brand-600 disabled:opacity-50">ยืนยันรับเงิน</button>
+                            )}
+                            {onExtraReviewed && b.state === "verify" && (
+                              <button type="button" onClick={() => setReview({ action: "reject", bill: b.extra! })} disabled={reVerifying} className="h-10 text-sm text-error-600 hover:text-error-700 disabled:opacity-50">สลิปไม่ผ่าน</button>
+                            )}
+                          </div>
+                        )}
                       </li>
                     );
                   })}
@@ -743,6 +784,16 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
         </div>,
         document.body
       )}
+
+      <AlertModal
+        isOpen={review !== null}
+        onClose={() => setReview(null)}
+        title={review?.action === "paid" ? "ยืนยันว่าได้รับเงินแล้ว?" : "สลิปไม่ผ่าน?"}
+        message={review ? `${review.bill.name} · ${baht(review.bill.amount)} · ${review.action === "paid" ? "บิลจะเป็นชำระแล้ว แก้กลับไม่ได้ และของจะเข้าคิวแพ็ค" : "สลิปนี้จะถูกลบ และลูกค้าส่งสลิปใหม่ได้"}` : ""}
+        confirmLabel={review?.action === "paid" ? "ยืนยันรับเงิน" : "สลิปไม่ผ่าน"}
+        cancelLabel="ยกเลิก"
+        onConfirm={() => void handleReview()}
+      />
 
       {/* Edit Shipping Modal */}
       <Modal isOpen={editShippingOpen} onClose={() => !savingShipping && setEditShippingOpen(false)} className="max-w-md w-full">

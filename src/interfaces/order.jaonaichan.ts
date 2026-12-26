@@ -167,6 +167,9 @@ export interface Order {
     linked_rts_order_id?: number | null
     parent_order_id?: number | null
     lot_id?: number | null
+    /** paid extra Thai bill (pieces an earlier round held back): pack = pieces to scan, track = scanned, no tracking number yet. The order keeps its status. */
+    extra_pack?: 'pack' | 'track' | null
+    extra_pack_since?: string | null
 }
 
 // =============================================================================
@@ -261,6 +264,19 @@ export interface OrderBillLine {
     slip: { order_id: number; bill: number } | null // where JaiPay keeps the slip: GET /slip/{order_id}/{bill}
 }
 
+/** detail.extras: a Thai bill for pieces an earlier round held back, issued on the order they were bought in (Extra_Bill_API::brief) */
+export interface OrderExtraBill {
+    n: number                     // 101, 102 … also its slip number: GET /slip/{order_id}/{n}
+    name: string                  // "บิลไทยเพิ่มเติม (รอบ 26)"
+    from: string                  // the round the pieces were held back in
+    state: OrderBillState
+    amount: number
+    paid_at: string | null
+    sent_at: string | null
+    recalled: boolean             // taken back while its slip was being checked
+    slip: boolean
+}
+
 /** The order drawer's summary line (business-rules §4): one coloured box */
 export type OrderSummaryBoxKind = 'due' | 'verify' | 'paid' | 'draft' | 'wait-bill2' | 'cancelled' | 'refund'
 
@@ -286,9 +302,10 @@ export interface OrderDetailMeta {
     box: { kind: OrderSummaryBoxKind; amount: number | null }
     history: OrderHistoryEntry[]  // newest first
     bill_lines?: OrderBillLine[]
+    extras?: OrderExtraBill[]
     merge?: OrderMergeInfo | null
     merged_into?: { id: number; no: string } | null
-    cancel_block_reason?: string | null // set on the main order of a merge
+    cancel_block_reason?: string | null // set on the main order of a merge, and while there is an extra Thai bill
     can_cancel: boolean           // business-rules §5, decided by the server (POST /orders/{id}/cancel checks again)
     can_restore: boolean          // cancelled from this page, so the status before it is known
     status_before_cancel: string | null

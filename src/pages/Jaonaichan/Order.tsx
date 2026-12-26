@@ -350,6 +350,7 @@ export default function Order() {
         onPack={o => navigate(`/barcode-pack?orderId=${o.id}`)}
         onCancelBill={target => setBillAction({ action: "cancel", target })}
         onRestoreBill={target => setBillAction({ action: "restore", target })}
+        onExtraReviewed={merged}
         onUnmerge={setUnmerge}
         onRefundDone={setRefundDone}
         onOpenOrder={openOrder}

@@ -36,7 +36,7 @@ export default function Bill2SplitDialog({ row, lines, onSave, onClose }: { row:
   const wide = useMinWidth(640);
   const open = lines.filter(l => !l.order.locked);
   const options = [...new Set(open.map(optionOf))];
-  const [draft, setDraft] = useState<Record<number, Draft>>(() => Object.fromEntries(lines.map(l => [l.itemId, { hold: String(l.hold), refund: String(l.refund), reason: l.reason || "out" }])));
+  const [draft, setDraft] = useState<Record<number, Draft>>(() => Object.fromEntries(open.map(l => [l.itemId, { hold: String(l.hold), refund: String(l.refund), reason: l.reason || "out" }])));
   const [option, setOption] = useState<string | null>(null);   // null = every option of the row
   const total = (part: "hold" | "refund", of = open) => String(of.reduce((n, l) => n + l[part], 0));
   const [want, setWant] = useState({ hold: total("hold"), refund: total("refund") });
@@ -111,14 +111,14 @@ export default function Bill2SplitDialog({ row, lines, onSave, onClose }: { row:
                 <tr className="border-b border-gray-100 dark:border-white/[0.05]">
                   <th className={`${TH} text-start`}>Member No.</th>
                   {wide && <th className={`${TH} text-start`}>จ่ายบิลจีน</th>}
-                  <th className={`${TH} text-end`}>สั่ง</th><th className={`${TH} text-end`}>ส่ง</th><th className={`${TH} text-end`}>ค้าง</th><th className={`${TH} text-end`}>คืนเงิน</th>
+                  <th className={`${TH} text-end`}>{row.from ? "รอส่ง" : "สั่ง"}</th><th className={`${TH} text-end`}>ส่ง</th><th className={`${TH} text-end`}>ค้าง</th><th className={`${TH} text-end`}>คืนเงิน</th>
                   {wide && <th className={`${TH} w-36 text-start`}>เหตุผล</th>}
                 </tr>
               </thead>
               {lines.map(l => {
                 const d = draft[l.itemId], ship = l.order.locked ? l.ship : shipped(l, d), pays = !l.order.locked && count(d.refund) > 0;
                 return (
-                  <tbody key={l.itemId} className="border-b border-gray-100 dark:border-white/[0.05]">
+                  <tbody key={`${l.itemId}/${l.order.extra}`} className="border-b border-gray-100 dark:border-white/[0.05]">
                     <tr>
                       <td className={TD}>
                         <p className="font-semibold text-gray-800 dark:text-white/90">{l.order.memberNo || "—"}</p>

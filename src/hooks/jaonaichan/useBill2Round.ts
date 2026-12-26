@@ -58,9 +58,10 @@ export function useBill2Round(round: string) {
   const answered = preview?.edits === edits && preview.lines === lines;
   const fresh = dirty ? (answered ? preview.state : null) : data;
   const shown = fresh ?? preview?.state ?? data;   // while it is being worked out: the last bills
+  const allRows = (state: Bill2State | null) => (state ? [...state.rows, ...state.carryRows] : []);
 
   /** The saved value; an order that was paid since the page was loaded can bring a row the page did not have. */
-  const saved = (row: Bill2Row, field: Bill2Field) => String((data?.rows.find(r => r.key === row.key) ?? row)[field] ?? "");
+  const saved = (row: Bill2Row, field: Bill2Field) => String((allRows(data).find(r => r.key === row.key) ?? row)[field] ?? "");
   const text = (row: Bill2Row, field: Bill2Field) => edits[cellId(row.key, field)] ?? saved(row, field);
   const local = edits[LOCAL] ?? String(data?.localShipping ?? "");
 
@@ -77,7 +78,7 @@ export function useBill2Round(round: string) {
     if (line.key === null) continue;
     const list = rowLines.get(line.key) ?? [];
     if (!list.length) rowLines.set(line.key, list);
-    const set = lines[line.itemId];
+    const set = order.locked ? undefined : lines[line.itemId];   // of held pieces one part can be on a paid bill, the rest still open
     list.push({ ...line, ...set, order, byHand: !order.locked && (set === undefined ? line.edited || line.stale : set !== null) });
   }
   // who keeps a piece longest comes first, as the server gives them out: a bill the customer has seen, then the time Bill 1 was paid
@@ -98,13 +99,13 @@ export function useBill2Round(round: string) {
 
   const localBad = !isWhole(local);
   const invalid = localBad || Object.values(edits).some(v => !isWhole(v));
-  const missing = (shown?.rows ?? []).filter(ships).flatMap(row => REQUIRED.filter(f => text(row, f) === "").map(field => ({ row, field })));
+  const missing = allRows(shown).filter(ships).flatMap(row => REQUIRED.filter(f => text(row, f) === "").map(field => ({ row, field })));
 
   const body = (): Bill2Request | null => data?.round == null || !shown ? null : {
     round: data.round,
     version: data.version,
     localShipping: toNumber(local, null),
-    rows: Object.fromEntries(shown.rows.map(row => [row.key, Object.fromEntries(FIELDS.map(f => [f, toNumber(text(row, f), REQUIRED.includes(f) ? null : 0)])) as Bill2Cells])),
+    rows: Object.fromEntries(allRows(shown).map(row => [row.key, Object.fromEntries(FIELDS.map(f => [f, toNumber(text(row, f), REQUIRED.includes(f) ? null : 0)])) as Bill2Cells])),
     lines,
   };
 
@@ -137,10 +138,10 @@ export function useBill2Round(round: string) {
   }, [edits, lines, dirty, invalid]);
 
   /** draft and publish send what is typed, recall does not (what is typed stays) */
-  const write = async (action: "draft" | "publish" | "recall", orderId?: number): Promise<Bill2Result | Bill2Refusal> => {
+  const write = async (action: "draft" | "publish" | "recall", order?: Bill2Order): Promise<Bill2Result | Bill2Refusal> => {
     setIsSaving(true);
     const n = ++latest.current;
-    const res = await ask(action, action === "recall" && data?.round != null ? { round: data.round, version: data.version, orderId } : body());
+    const res = await ask(action, action === "recall" && data?.round != null ? { round: data.round, version: data.version, orderId: order?.id, extra: order?.extra ?? undefined } : body());
     if (n === latest.current && "rows" in res) {
       setData(res);
       setPreview(null);

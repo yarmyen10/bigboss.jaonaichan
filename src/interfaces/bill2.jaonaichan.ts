@@ -33,6 +33,8 @@ export interface Bill2Row extends Bill2Cells, Record<Bill2Part, number> {
   defaults: { china: number; import: number };
   /** options a confirmed Purchase Order got too few of. over = pieces neither bought nor refunded: the admin split them so */
   po: { option: string; got: number; short: number; over: number }[];
+  /** only on carryRows: the rounds ("25") the pieces were held back in */
+  from?: string[];
 }
 
 /** Line totals (per piece × ship); goods = what Bill 1 took for the line, all pieces. */
@@ -53,14 +55,19 @@ export interface Bill2Line extends Record<Bill2Field, number>, Bill2Split {
 }
 
 export interface Bill2Order extends Record<Bill2Field, number> {
+  /** with `extra` it names the bill: one order can have several */
   id: number;
+  /** null = the order's own Bill 2 · else a bill of pieces an earlier round held back, issued on the order they were bought in: its number, 0 = not issued yet */
+  extra: number | null;
+  /** only with extra: the round ("25") the pieces were held back in */
+  from?: string;
   no: string;
   memberNo: number;
   name: string;
   /** when Bill 1 was paid: ISO, UTC */
   paidAt: string;
-  /** new = the customer does not see it · edited = sees the amount from before the edit · verify = slip sent · packed = nothing to pay, and packing has begun */
-  state: "new" | "edited" | "published" | "verify" | "paid" | "packed";
+  /** new = the customer does not see it · edited = sees the amount from before the edit · verify = slip sent · packed = nothing to pay, and packing has begun · waiting = held pieces that have not arrived: no bill */
+  state: "new" | "edited" | "published" | "verify" | "paid" | "packed" | "waiting";
   /** nothing here changes this bill any more */
   locked: boolean;
   /** why publishing leaves it alone, null = it does not */
@@ -88,6 +95,8 @@ export interface Bill2State {
   savedAt: string | null;
   localShipping: number;
   rows: Bill2Row[];
+  /** pieces earlier rounds held back; keys start with "c", entered and sent like the others */
+  carryRows: Bill2Row[];
   orders: Bill2Order[];
   /** orders of the round whose Bill 1 is not paid: not counted, not billed */
   unpaidBill1: number;
@@ -103,12 +112,13 @@ export interface Bill2Request {
   rows?: Record<string, Bill2Cells>;
   /** by order item, what was split by hand since the last save, null = back to automatic; draft and publish are refused without it */
   lines?: Record<string, Bill2Split | null>;
-  /** recall: only this order */
+  /** recall: only this order, extra = that extra bill of it */
   orderId?: number;
+  extra?: number;
 }
 
 /** publish and recall say how many they did and which they could not */
-export type Bill2Result = Bill2State & { done?: number; skipped?: { id: number; no: string; reason: string }[] };
+export type Bill2Result = Bill2State & { done?: number; skipped?: { id: number; extra: number | null; no: string; reason: string }[] };
 
 /** A refusal is WordPress's error body, not a thrown error: no `rows`. */
 export interface Bill2Refusal {

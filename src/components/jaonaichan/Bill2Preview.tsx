@@ -19,16 +19,22 @@ export function Thumb({ src }: { src: string }) {
 }
 
 const STATE: Record<Bill2Order["state"], [BadgeColor, string]> = {
-  new: ["light", "ลูกค้ายังไม่เห็น"], edited: ["warning", "แก้ไข รอเผยแพร่"], published: ["success", "ลูกค้าเห็นแล้ว"], verify: ["info", "ส่งสลิปแล้ว"], paid: ["primary", "จ่ายแล้ว"], packed: ["primary", "เริ่มแพ็คแล้ว"],
+  new: ["light", "ลูกค้ายังไม่เห็น"], edited: ["warning", "แก้ไข รอเผยแพร่"], published: ["success", "ลูกค้าเห็นแล้ว"], verify: ["info", "ส่งสลิปแล้ว"], paid: ["primary", "จ่ายแล้ว"], packed: ["primary", "เริ่มแพ็คแล้ว"], waiting: ["light", "ยังค้างอยู่"],
 };
-const StateBadge = ({ order }: { order: Bill2Order }) => <Badge size="sm" color={STATE[order.state][0]}>{STATE[order.state][1]}</Badge>;
+const StateBadge = ({ order }: { order: Bill2Order }) => (
+  <span className="flex flex-wrap gap-1">
+    <Badge size="sm" color={STATE[order.state][0]}>{STATE[order.state][1]}</Badge>
+    {order.extra !== null && <Badge size="sm" color="warning">เฉพาะของค้าง</Badge>}
+  </span>
+);
+const billId = (o: Bill2Order) => (o.extra === null ? `${o.id}` : `${o.id}/${o.extra}`);
 
 // the columns and rows of the customer's page (theme thank-you.php), in its order and with its words
 const COLUMNS: [keyof Bill2Line & ("goods" | "extraItems" | "extraShipping" | "china" | "import"), string][] = [["goods", "ราคาสินค้า"], ["extraItems", "Extra Items"], ["extraShipping", "Extra Shipping Fee"], ["china", "ค่าส่งจีน"], ["import", "ค่านำเข้า"]];
 const has = (o: Bill2Order, part: Bill2Part) => o.lines.some(l => l[part] > 0);
 const summary = (o: Bill2Order): [string, number][] => ([
   ["ราคาสินค้า", o.goods], ["Extra Items", o.extraItems], ["Extra Shipping", o.extraShipping], ["รวมค่าส่งจีน", o.china], ["รวมค่านำเข้า", o.import], ["ค่าส่งไทย", o.localShipping],
-] as [string, number][]).filter(([label, n]) => n > 0 || (label === "ค่าส่งไทย" && !has(o, "ship")))
+] as [string, number][]).filter(([label, n]) => (o.extra === null ? n > 0 || (label === "ค่าส่งไทย" && !has(o, "ship")) : n > 0 && label !== "ราคาสินค้า"))   // an extra bill has neither: goods were paid with Bill 1, the parcel with Bill 2
   .concat(o.refundAmount ? [["คืนเงินค่าสินค้า", -o.refundAmount]] : [], o.adjustment ? [[`ปรับยอด · ${o.adjustmentReason}`, o.adjustment]] : []);
 
 /** One line of the bill per part, as the customer's page shows them: what ships carries the fees. */
@@ -49,11 +55,12 @@ function note(o: Bill2Order): string {
 const TH = "whitespace-nowrap px-2 py-2 text-end text-theme-xs font-medium text-gray-500 dark:text-gray-400";
 const LINE = "border-b border-gray-100 dark:border-white/[0.05]";
 
-const Product = ({ line, part }: { line: Bill2Line; part: Bill2Part }) => (
+const Product = ({ line, part, from }: { line: Bill2Line; part: Bill2Part; from?: string }) => (
   <div className="flex items-center gap-3">
     <Thumb src={line.image} />
     <div className="min-w-0">
       {part !== "ship" && <p className={`text-theme-xs font-semibold ${PART[part].text}`}>{PART[part].tag(line)}</p>}
+      {part === "ship" && from && <p className="text-theme-xs font-semibold text-success-700 dark:text-success-400">🟢 จัดส่งเพิ่มเติม · จากรอบ {from}</p>}
       <p className="break-words font-medium text-gray-800 dark:text-white/90">{line.name}</p>
       {line.option && line.option !== "-" && <p className="break-words text-theme-xs text-gray-500 dark:text-gray-400">{line.option}</p>}
     </div>
@@ -62,14 +69,14 @@ const Product = ({ line, part }: { line: Bill2Line; part: Bill2Part }) => (
 
 /** What each member's Thai bill is: the lines and sums the customer's page shows, from the server. `incomplete` = a price is still missing. */
 export default function Bill2Preview({ title, orders, incomplete, onRecall, onClose }: { title: string; orders: Bill2Order[]; incomplete: boolean; onRecall: (o: Bill2Order) => void; onClose: () => void }) {
-  const [id, setId] = useState(orders[0].id);
+  const [id, setId] = useState(billId(orders[0]));
   const [search, setSearch] = useState("");
   const wide = useMinWidth(1024);
-  const at = Math.max(0, orders.findIndex(o => o.id === id));
+  const at = Math.max(0, orders.findIndex(o => billId(o) === id));
   const o = orders[at];
   const s = search.trim().toLowerCase();
   const found = orders.filter(x => !s || `${x.memberNo} ${x.name} ${x.no}`.toLowerCase().includes(s));
-  const step = (by: number) => setId(orders[(at + by + orders.length) % orders.length].id);
+  const step = (by: number) => setId(billId(orders[(at + by + orders.length) % orders.length]));
   const open = o.state === "new" || o.state === "edited";
 
   return (
@@ -86,8 +93,8 @@ export default function Bill2Preview({ title, orders, incomplete, onRecall, onCl
                 </div>
                 <ul aria-label="สมาชิก" className="min-h-0 flex-1 space-y-1 overflow-y-auto">
                   {found.map(x => (
-                    <li key={x.id}>
-                      <button type="button" aria-current={x.id === o.id} onClick={() => setId(x.id)} className={`w-full space-y-1 rounded-lg p-3 text-start text-theme-sm ${x.id === o.id ? "bg-brand-50 dark:bg-brand-500/15" : "hover:bg-gray-50 dark:hover:bg-white/[0.03]"}`}>
+                    <li key={billId(x)}>
+                      <button type="button" aria-current={x === o} onClick={() => setId(billId(x))} className={`w-full space-y-1 rounded-lg p-3 text-start text-theme-sm ${x === o ? "bg-brand-50 dark:bg-brand-500/15" : "hover:bg-gray-50 dark:hover:bg-white/[0.03]"}`}>
                         <span className="flex justify-between gap-2 font-medium text-gray-800 dark:text-white/90"><span>Member {x.memberNo || "—"} {marks(x)}</span><Amount n={x.amount} /></span>
                         <span className="block break-words text-theme-xs text-gray-500 dark:text-gray-400">{x.name} · {x.no}</span>
                         <StateBadge order={x} />
@@ -99,8 +106,8 @@ export default function Bill2Preview({ title, orders, incomplete, onRecall, onCl
               </div>
             ) : (
               <div className="relative p-4 pb-0 sm:px-6">
-                <select aria-label="เลือกสมาชิก" value={o.id} onChange={e => setId(Number(e.target.value))} className="h-11 w-full appearance-none truncate rounded-lg border border-gray-300 bg-white px-4 py-2 pr-10 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90">
-                  {orders.map(x => <option key={x.id} value={x.id}>Member {x.memberNo || "—"} {marks(x)} · {x.name} · {x.no} · {x.amount < 0 ? `คืน ${baht(-x.amount)}` : baht(x.amount)}</option>)}
+                <select aria-label="เลือกสมาชิก" value={billId(o)} onChange={e => setId(e.target.value)} className="h-11 w-full appearance-none truncate rounded-lg border border-gray-300 bg-white px-4 py-2 pr-10 text-sm text-gray-800 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90">
+                  {orders.map(x => <option key={billId(x)} value={billId(x)}>Member {x.memberNo || "—"} {marks(x)} · {x.name} · {x.no}{x.extra !== null && " (ของค้าง)"} · {x.amount < 0 ? `คืน ${baht(-x.amount)}` : baht(x.amount)}</option>)}
                 </select>
                 <ChevronDownIcon className="pointer-events-none absolute bottom-3 right-8 size-5 text-gray-700 dark:text-gray-400" aria-hidden="true" />
               </div>
@@ -118,7 +125,7 @@ export default function Bill2Preview({ title, orders, incomplete, onRecall, onCl
                   <tbody>
                     {o.lines.flatMap(l => partsOf(l).map(({ part, qty, goods }) => (
                       <tr key={`${l.itemId}${part}`} className={`${LINE} ${part === "ship" ? "" : PART[part].tint}`}>
-                        <td className="py-2"><Product line={l} part={part} /></td>
+                        <td className="py-2"><Product line={l} part={part} from={o.from} /></td>
                         <td className="px-2 py-2 text-end tabular-nums">×{qty}</td>
                         <td className="px-2 py-2 text-end tabular-nums">{baht(goods)}</td>
                         {part === "ship" ? COLUMNS.slice(1).map(([field, label]) => <td key={label} className="px-2 py-2 text-end tabular-nums">{baht(l[field])}</td>)
@@ -131,7 +138,7 @@ export default function Bill2Preview({ title, orders, incomplete, onRecall, onCl
                 <ul>
                   {o.lines.flatMap(l => partsOf(l).map(({ part, qty, goods }) => (
                     <li key={`${l.itemId}${part}`} className={`${LINE} space-y-2 py-3 text-theme-sm text-gray-700 dark:text-gray-300 ${part === "ship" ? "" : `px-3 ${PART[part].tint}`}`}>
-                      <Product line={l} part={part} />
+                      <Product line={l} part={part} from={o.from} />
                       <dl className="space-y-1">
                         <div className="flex justify-between gap-3"><dt className="text-gray-500 dark:text-gray-400">จำนวน</dt><dd className="tabular-nums">×{qty}</dd></div>
                         <div className="flex justify-between gap-3"><dt className="text-gray-500 dark:text-gray-400">ราคาสินค้า</dt><dd className="tabular-nums">{baht(goods)}</dd></div>

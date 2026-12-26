@@ -30,6 +30,7 @@ const sum = (orders: Bill2Order[]) => orders.reduce((n, o) => n + o.amount, 0);
 const people = (orders: Bill2Order[]) => new Set(orders.map(o => o.memberNo || o.no)).size;
 const PART: Record<Bill2Part, string> = { ship: "ส่งรอบนี้", hold: "🟠 ค้างจัดส่ง", refund: "🔴 คืนเงิน" };
 const PARTS = Object.keys(PART) as Bill2Part[];
+const CARRY_PART: Record<Bill2Part, string> = { ship: "🟢 มาแล้ว ส่งรอบนี้", hold: "🟠 ยังค้างอยู่", refund: "🔴 คืนเงิน" };   // pieces an earlier round held back
 const SELECT = "h-11 w-full rounded-lg border px-2 text-sm text-gray-800 disabled:opacity-50 dark:text-white/90";
 const SELECT_TINT: Record<Bill2Part | "mixed", string> = {
   ship: "border-gray-300 bg-white dark:border-gray-700 dark:bg-gray-900", mixed: "border-brand-300 bg-brand-50 dark:border-brand-800 dark:bg-gray-900",
@@ -63,6 +64,7 @@ type Ask = { kind: "publish" } | { kind: "missing" } | { kind: "recall"; order?:
 
 export default function Bill2UnitPrices() {
   const [round, setRound] = useState("");   // "" = the newest round, the server picks it
+  const [tab, setTab] = useState<"now" | "carry">("now");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<{ kind: "custom" | "missing" | "short"; keys: string[] } | null>(null);   // the rows of that moment: one must not vanish while it is being filled in
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -91,12 +93,14 @@ export default function Bill2UnitPrices() {
   }, [focus]);
 
   const ready = !b.isLoading && !b.loadError && shown !== null;
-  const rows = ready ? shown.rows : [];
-  const orders = ready ? shown.orders : [];
+  const nowRows = ready ? shown.rows : [], carryRows = ready ? shown.carryRows : [];
+  const allRows = [...nowRows, ...carryRows];
+  const carry = tab === "carry", rows = carry ? carryRows : nowRows;
+  const orders = ready ? shown.orders.filter(o => o.state !== "waiting") : [];   // held pieces that have not arrived have no bill
   const isCustom = (row: Bill2Row) => FIELDS.some(f => text(row, f) !== String(defaultOf(row, f)));
   const custom = rows.filter(isCustom).map(r => r.key);
   const byHand = rows.filter(r => b.linesOf(r).some(l => l.byHand));
-  const missingKeys = [...new Set(missing.map(m => m.row.key))];
+  const missingKeys = [...new Set(missing.map(m => m.row.key))], missingHere = missingKeys.filter(key => rows.some(r => r.key === key));
   const count = (row: Bill2Row, part: Bill2Part) => b.linesOf(row).reduce((n, l) => n + l[part], 0);
   const statusOf = (row: Bill2Row) => PARTS.find(part => count(row, part) === row.qty) ?? "mixed";
   const short = rows.filter(r => count(r, "ship") < r.qty).map(r => r.key);
@@ -112,15 +116,15 @@ export default function Bill2UnitPrices() {
   const recallable = orders.filter(o => o.canRecall);
   const billed = orders.filter(o => o.state !== "new" || !o.block);
   const pays = (list: Bill2Order[]) => list.filter(o => o.amount > 0), owed = (list: Bill2Order[]) => list.filter(o => o.amount < 0);
-  const over = rows.filter(r => r.po.some(p => p.over > 0));
+  const over = nowRows.filter(r => r.po.some(p => p.over > 0));
   const roundName = data?.rounds.find(r => r.id === data.round)?.name ?? "";
 
-  const goTo = (row: Bill2Row, field: Bill2Field) => { setSearch(""); setFocus(inputId(row, field)); };
+  const goTo = (row: Bill2Row, field: Bill2Field) => { setTab(carryRows.includes(row) ? "carry" : "now"); setSearch(""); setFocus(inputId(row, field)); };
   /** Whole numbers everywhere, or the first one that is not gets the focus. */
   const valid = () => {
     if (!invalid) return true;
     setFilter(null);
-    const row = rows.find(r => FIELDS.some(f => !b.isWhole(text(r, f))));
+    const row = allRows.find(r => FIELDS.some(f => !b.isWhole(text(r, f))));
     if (b.localBad || !row) setFocus("b2-local"); else goTo(row, FIELDS.find(f => !b.isWhole(text(row, f)))!);
     return false;
   };
@@ -140,7 +144,7 @@ export default function Bill2UnitPrices() {
   };
   /** what was left out for a reason the page does not show already (a blocked order is listed on it) */
   const report = (res: Bill2Result, verb: string) => {
-    const left = (res.skipped ?? []).filter(x => !res.orders.find(o => o.id === x.id)?.block);
+    const left = (res.skipped ?? []).filter(x => !res.orders.find(o => o.id === x.id && o.extra === x.extra)?.block);
     if (left.length) setError({ message: `${verb}แล้ว ${res.done} ออเดอร์ ไม่สำเร็จ ${left.length} ออเดอร์: ${left.slice(0, 5).map(x => `${x.no} (${x.reason})`).join(", ")}${left.length > 5 ? " …" : ""}` });
     else setToast(`${verb}แล้ว ${res.done} ออเดอร์`);
   };
@@ -160,7 +164,7 @@ export default function Bill2UnitPrices() {
   };
   const recall = async (order?: Bill2Order) => {
     setAsk(null);
-    const res = await b.write("recall", order?.id);
+    const res = await b.write("recall", order);
     if (!refused(res)) report(res, "ดึงกลับ");
   };
   const changeRound = (to: string) => { setAsk(null); setRound(to); setSearch(""); setFilter(null); };
@@ -182,7 +186,7 @@ export default function Bill2UnitPrices() {
   };
   const product = (row: Bill2Row) => (
     <>
-      <p className="font-mono text-theme-xs text-gray-500 dark:text-gray-400">{row.sku || "—"}</p>
+      <p className="font-mono text-theme-xs text-gray-500 dark:text-gray-400">{row.sku || "—"}{row.from && ` · รอบ ${row.from.join(", ")}`}</p>
       <p className="break-words font-semibold text-gray-800 dark:text-white/90">{row.name}</p>
       {row.options.length > 0 && <p className="break-words text-theme-xs text-gray-500 dark:text-gray-400">{row.options.join(", ")}</p>}
       {row.po.map(p => <p key={p.option}><Badge size="sm" color="error">Purchase Order: {p.option && `${p.option} `}{p.got ? `สั่งได้ ${p.got} ขาด ${p.short}` : "หมด ไม่ได้สั่ง"}</Badge></p>)}
@@ -198,14 +202,14 @@ export default function Bill2UnitPrices() {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 lg:block">
         <select aria-label={`สถานะ ${rowName(row)}`} value={now} disabled={locked} onChange={e => setAll(row, e.target.value as Bill2Part)} className={`${SELECT} ${SELECT_TINT[now]} min-w-0 flex-1`}>
           {now === "mixed" && <option value="mixed" disabled>แยกรายคน</option>}
-          {PARTS.map(part => <option key={part} value={part}>{PART[part]}</option>)}
+          {PARTS.map(part => <option key={part} value={part}>{(row.from ? CARRY_PART : PART)[part]}</option>)}
         </select>
         <div className="flex items-center justify-between gap-1">
           <button type="button" onClick={() => setSplitting(row)} className="min-h-10 text-start text-theme-xs text-brand-500 hover:text-brand-600 dark:text-brand-400">
             {now === "mixed" ? <>{PARTS.filter(part => count(row, part)).map(part => `${{ ship: "ส่ง", hold: "ค้าง", refund: "คืนเงิน" }[part]} ${count(row, part)}`).join(" · ")} <PencilIcon className="inline size-4" aria-hidden="true" /></> : `แยกรายคน (${people(lines.map(l => l.order))})`}
           </button>
           {byHand.includes(row) && (
-            <button type="button" aria-label={`คืนค่าเริ่มต้น สถานะ ${rowName(row)}`} title="ให้เป็นตาม Purchase Order" onClick={() => b.unsplit([row])}
+            <button type="button" aria-label={`คืนค่าเริ่มต้น สถานะ ${rowName(row)}`} title={row.from ? "กลับเป็นยังค้างอยู่" : "ให้เป็นตาม Purchase Order"} onClick={() => b.unsplit([row])}
               className="flex size-10 shrink-0 items-center justify-center text-gray-500 hover:text-brand-500 dark:text-gray-400">
               <ArrowPathIcon className="size-4" aria-hidden="true" />
             </button>
@@ -272,7 +276,7 @@ export default function Bill2UnitPrices() {
                 <ChevronDownIcon className="size-5 shrink-0 group-open:rotate-180" aria-hidden="true" />{blocked.length} ออเดอร์ออกบิลจากหน้านี้ไม่ได้
               </summary>
               <ul>
-                {blocked.map(o => <li key={o.id} className={`${BORDER} flex flex-wrap gap-x-3 gap-y-1 py-2`}><span className="font-medium">{o.no}</span><span className="min-w-0 break-words">{o.name}</span><span className="text-gray-500 dark:text-gray-400">{o.block}</span></li>)}
+                {blocked.map(o => <li key={`${o.id}/${o.extra}`} className={`${BORDER} flex flex-wrap gap-x-3 gap-y-1 py-2`}><span className="font-medium">{o.no}</span><span className="min-w-0 break-words">{o.name}</span><span className="text-gray-500 dark:text-gray-400">{o.block}</span></li>)}
               </ul>
             </details>
           )}
@@ -286,12 +290,24 @@ export default function Bill2UnitPrices() {
             </div>
           ) : !ready ? (
             <p className="py-12 text-center text-sm text-gray-400">กำลังโหลด…</p>
-          ) : !rows.length ? (
+          ) : (
+            <>
+            <div role="tablist" aria-label="สินค้า" className={`${BORDER} flex gap-4 overflow-x-auto px-4 sm:gap-6 sm:px-6`}>
+              {([["now", "สินค้ารอบนี้", nowRows.length], ["carry", "ค้างจากรอบก่อน", carryRows.reduce((n, r) => n + count(r, "hold"), 0)]] as const).map(([key, label, n]) => (
+                <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setSearch(""); setFilter(null); }}
+                  className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 text-sm font-medium ${tab === key ? "border-brand-500 text-brand-500" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"}`}>
+                  {label}{n > 0 && <Badge size="sm" color={key === "carry" ? "warning" : tab === key ? "primary" : "light"}>{n.toLocaleString()}</Badge>}
+                </button>
+              ))}
+            </div>
+            {!rows.length ? (carry ? (
+            <p className="px-4 py-12 text-center text-sm text-gray-500 dark:text-gray-400 sm:px-6">ไม่มีของค้างจากรอบก่อน</p>
+          ) : (
             <div className="px-4 py-12 text-center sm:px-6">
               <p className="font-semibold text-gray-800 dark:text-white/90">ยังไม่มีออเดอร์ที่จ่ายบิลจีนในรอบนี้</p>
               <p className="text-sm text-gray-500 dark:text-gray-400">สินค้าจะขึ้นเองเมื่อลูกค้าจ่ายบิลจีนแล้ว</p>
             </div>
-          ) : (
+          )) : (
             <>
               <div className={`${BORDER} flex flex-col gap-3 p-4 sm:px-6 lg:flex-row lg:items-center`}>
                 <div className="relative lg:w-72">
@@ -301,8 +317,8 @@ export default function Bill2UnitPrices() {
                 <div role="group" aria-label="ตัวกรอง" className="flex flex-wrap gap-1">
                   {chip(null, "ทั้งหมด", rows.map(r => r.key))}
                   {chip("custom", "แก้ค่าเอง", custom)}
-                  {chip("short", "ค้าง / หมด", short)}
-                  {(missingKeys.length > 0 || filter?.kind === "missing") && chip("missing", "ยังไม่ครบ", missingKeys)}
+                  {!carry && chip("short", "ค้าง / หมด", short)}
+                  {(missingHere.length > 0 || filter?.kind === "missing") && chip("missing", "ยังไม่ครบ", missingHere)}
                 </div>
                 <Button variant="outline" size="sm" className="lg:ml-auto" startIcon={<ArrowPathIcon className="size-4" aria-hidden="true" />} disabled={!custom.length && !byHand.length} onClick={() => setAsk({ kind: "reset" })}>คืนค่าเริ่มต้นทั้งหมด</Button>
               </div>
@@ -323,7 +339,7 @@ export default function Bill2UnitPrices() {
                         <TableCell isHeader className={`${TH} text-start`}>รูป</TableCell>
                         <TableCell isHeader className={`${TH} text-start`}>สินค้า</TableCell>
                         <TableCell isHeader className={`${TH} text-end`}>ราคา</TableCell>
-                        <TableCell isHeader className={`${TH} text-end`}>ลูกค้าสั่ง</TableCell>
+                        <TableCell isHeader className={`${TH} text-end`}>{carry ? "ค้าง" : "ลูกค้าสั่ง"}</TableCell>
                         <TableCell isHeader className={`${TH} text-start`}>สถานะ</TableCell>
                         {FIELDS.map(f => <TableCell key={f} isHeader className={`${TH} text-end`}>{LABEL[f]}</TableCell>)}
                       </TableRow>
@@ -349,7 +365,7 @@ export default function Bill2UnitPrices() {
                       <div className="flex items-center gap-3">
                         <Thumb src={row.image} />
                         <div className="min-w-0 flex-1">{product(row)}</div>
-                        <p className="shrink-0 text-end text-theme-sm tabular-nums text-gray-700 dark:text-gray-300">{baht(row.price)}<br />{row.qty.toLocaleString()} ชิ้น</p>
+                        <p className="shrink-0 text-end text-theme-sm tabular-nums text-gray-700 dark:text-gray-300">{baht(row.price)}<br />{carry && "ค้าง "}{row.qty.toLocaleString()} ชิ้น</p>
                       </div>
                       {status(row)}
                       {b.ships(row) && (
@@ -363,9 +379,11 @@ export default function Bill2UnitPrices() {
               )}
             </>
           )}
+            </>
+          )}
         </section>
 
-        {rows.length > 0 && (
+        {allRows.length > 0 && (
           <section aria-label="สรุปและเผยแพร่" className="sticky bottom-0 z-10 flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-lg dark:border-gray-800 dark:bg-gray-900 sm:flex-row sm:items-center sm:px-6">
             <div className="min-w-0 sm:flex-1">
               <p className="text-theme-sm text-gray-500 dark:text-gray-400"><b className="text-lg tabular-nums text-gray-800 dark:text-white/90">{baht(sum(pays(billed)))}</b> เก็บจากบิล 2 รวม {billed.length} ออเดอร์{owed(billed).length > 0 && <> · <span className="text-error-600">ต้องคืนเงิน {baht(-sum(owed(billed)))} ({people(owed(billed))} คน)</span></>}</p>
@@ -395,7 +413,7 @@ export default function Bill2UnitPrices() {
         }>
           <p>ต้องระบุค่าส่งจีนและค่านำเข้าให้ครบทุกสินค้า ถ้าไม่มีให้ใส่ 0</p>
           <ul>
-            {rows.filter(r => missingKeys.includes(r.key)).map(r => (
+            {allRows.filter(r => missingKeys.includes(r.key)).map(r => (
               <li key={r.key} className={`${BORDER} flex justify-between gap-3 py-2`}><span className="min-w-0 break-words">{r.sku || "—"} · {r.name} · {baht(r.price)}</span><b className="shrink-0 text-error-600">{missing.filter(m => m.row.key === r.key).map(m => LABEL[m.field]).join(", ")}</b></li>
             ))}
           </ul>
@@ -439,7 +457,8 @@ export default function Bill2UnitPrices() {
         isOpen={ask?.kind === "reset"}
         onClose={() => setAsk(null)}
         title="คืนค่าเริ่มต้นทั้งหมด?"
-        message="ช่องราคาทุกช่องของรอบนี้จะกลับเป็นค่าส่งจีน 10% และค่านำเข้า 20% ของราคา ส่วน Extra เป็น 0 สถานะสินค้าที่ตั้งเองจะกลับเป็นตาม Purchase Order ยกเว้นบิลที่เผยแพร่แล้ว ชิ้นที่แจ้งลูกค้าว่าค้างหรือคืนเงินจะยังเป็นเหมือนเดิม"
+        message={carry ? "ช่องราคาทุกช่องของของค้างจะกลับเป็นค่าส่งจีน 10% และค่านำเข้า 20% ของราคา ส่วน Extra เป็น 0 สถานะที่ตั้งเองจะกลับเป็นยังค้างอยู่"
+          : "ช่องราคาทุกช่องของรอบนี้จะกลับเป็นค่าส่งจีน 10% และค่านำเข้า 20% ของราคา ส่วน Extra เป็น 0 สถานะสินค้าที่ตั้งเองจะกลับเป็นตาม Purchase Order ยกเว้นบิลที่เผยแพร่แล้ว ชิ้นที่แจ้งลูกค้าว่าค้างหรือคืนเงินจะยังเป็นเหมือนเดิม"}
         confirmLabel="คืนค่า"
         cancelLabel="ยกเลิก"
         onConfirm={() => { b.setCells(rows.flatMap(r => FIELDS.map((f): [Bill2Row, Bill2Field, string] => [r, f, String(defaultOf(r, f))]))); b.unsplit(rows); setFilter(null); setAsk(null); }}

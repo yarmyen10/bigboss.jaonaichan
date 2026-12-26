@@ -28,16 +28,19 @@ export interface GetOrdersParams {
     lotId?: number;
     memberNo?: number;
     username?: string;
+    /** only orders with a paid extra Thai bill to pack or send, whatever their status */
+    extraPack?: boolean;
 }
 
 export async function getOrders(params: GetOrdersParams = {}): Promise<OrderListResponse> {
-    const { page = 1, perPage = 10, status, createDate, createDateAfter, createDateBefore, createDateM, createDateY, unitPricesId, lotId, memberNo, username } = params;
+    const { page = 1, perPage = 10, status, createDate, createDateAfter, createDateBefore, createDateM, createDateY, unitPricesId, lotId, memberNo, username, extraPack } = params;
     const qs = new URLSearchParams({ page: String(page), per_page: String(perPage) });
     if (status) qs.set("status", status);
     if (unitPricesId) qs.set("unit_prices_id", unitPricesId);
     if (lotId) qs.set("lot_id", String(lotId));
     if (memberNo) qs.set("member_no", String(memberNo));
     if (username) qs.set("username", username);
+    if (extraPack) qs.set("extra_pack", "1");
     if (createDateAfter || createDateBefore) {
         if (createDateAfter) qs.set("create_date_after", createDateAfter);
         if (createDateBefore) qs.set("create_date_before", createDateBefore);
@@ -128,6 +131,11 @@ export async function reVerifySlip(orderId: number, bill: 1 | 2): Promise<{ succ
     return apiRequest(`/promptpay/v1/re-verify/${orderId}/${bill}`, {
         method: "POST",
     });
+}
+
+/** An extra Thai bill (n >= 101): money received, or its slip refused so the customer sends another. Answers like cancel / restore. */
+export async function reviewExtraBill(orderId: number, n: number, action: "paid" | "reject"): Promise<OrderBillActionResponse> {
+    return apiRequest(`/jaonaichan/v1/orders/${orderId}/extra-bill/${n}`, { method: "POST", body: JSON.stringify({ action }) });
 }
 
 /** Cancel / restore a bill (business-rules §5). The server checks the status; a refusal comes back as { success: false, message }. */
@@ -344,7 +352,7 @@ export async function confirmPack(
 export async function saveTracking(
     orderId: number,
     parcels: TrackingParcel[]
-): Promise<{ success: boolean }> {
+): Promise<{ success?: boolean; message?: string }> {
     return apiRequest(BARCODE_PACK_ENDPOINT, {
         method: 'POST',
         body: JSON.stringify({ action: 'save_tracking', order_id: orderId, parcels }),
