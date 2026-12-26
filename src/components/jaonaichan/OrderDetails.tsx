@@ -224,7 +224,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
             {refund > 0 && (
               <tr>
                 <td colSpan={6} className="px-3 py-3 text-theme-sm text-gray-500 dark:text-gray-400">คืนเงินค่าสินค้า</td>
-                <td className="px-3 py-3 text-right text-theme-sm font-medium text-error-600">{baht(-refund)}</td>
+                <td className="whitespace-nowrap px-3 py-3 text-right text-theme-sm font-medium text-error-600">{baht(-refund)}</td>
               </tr>
             )}
             <tr className="border-t border-gray-100 dark:border-white/[0.05] bg-gray-50 dark:bg-white/[0.02]">
