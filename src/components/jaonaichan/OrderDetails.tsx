@@ -186,7 +186,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
         <table className="w-full">
           <thead className="border-b border-gray-100 dark:border-white/[0.05]">
             <tr>
-              <th className="px-3 py-3 text-left text-theme-xs font-medium text-gray-500 dark:text-gray-400">Product</th>
+              <th className="min-w-40 px-3 py-3 text-left text-theme-xs font-medium text-gray-500 dark:text-gray-400">Product</th>
               <th className="px-3 py-3 text-center text-theme-xs font-medium text-gray-500 dark:text-gray-400">Qty</th>
               <th className="px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">Extra</th>
               <th className="px-3 py-3 text-right text-theme-xs font-medium text-gray-500 dark:text-gray-400">China</th>
