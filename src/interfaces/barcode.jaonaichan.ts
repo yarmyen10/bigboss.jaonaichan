@@ -3,6 +3,10 @@ export interface BarcodeOrderItem {
     order_item_id: number;
     name: string;
     qty: number;
+    /** so many of qty were held back in an earlier round and bought in another order; sku and image come along when this order does not have the product */
+    held?: number;
+    sku?: string;
+    image?: string | null;
 }
 
 export interface GetOrderItemsResponse {

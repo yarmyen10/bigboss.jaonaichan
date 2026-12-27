@@ -21,16 +21,15 @@ import type { BarcodeOrderItem, TrackingParcel } from '../../interfaces/barcode.
 import type { Lot } from '../../interfaces/lot.jaonaichan';
 import type { Order } from '../../interfaces/order.jaonaichan';
 
-interface EnhancedBarcodeOrderItem extends BarcodeOrderItem {
-    sku?: string;
-    image?: string | null;
-}
 
 const SCANNER_ELEMENT_ID = 'barcode-pack-reader';
 const PACKED_STATUSES = new Set(['packed', 'wait-tracking', 'tracked', 'wait-shipping', 'shipped']);
+/** Nothing left to scan. An extra Thai bill (pieces an earlier round held back) can be paid after the order was packed or sent: the status stays, extra_pack says what is left. */
+const isDone = (o: Order) => o.extra_pack === 'track' || (PACKED_STATUSES.has(o.status) && o.extra_pack !== 'pack');
 // Statuses that belong in the pack queue
 const QUEUE_STATUSES = 'paid-1,paid-2,packed,wait-tracking';
-const isQueueable = (o: { status: string; is_rts?: boolean }) =>
+const isQueueable = (o: Order) => !!o.extra_pack || queuedByStatus(o);
+const queuedByStatus = (o: { status: string; is_rts?: boolean }) =>
     o.status === 'paid-2' ||
     (o.status === 'paid-1' && !!o.is_rts) ||
     o.status === 'packed' ||
@@ -66,7 +65,7 @@ const trackingUrl = (carrier: string, number: string): string | null => {
 };
 
 function getOrderPaidAt(order: Order): Date | null {
-    const str = order.is_rts ? order.bill1?.paid_at : order.bill2?.paid_at;
+    const str = order.extra_pack_since && !queuedByStatus(order) ? order.extra_pack_since : order.is_rts ? order.bill1?.paid_at : order.bill2?.paid_at || order.bill2?.published_at;   // nothing to pay: the queue starts when the bill was issued
     return str ? new Date(str) : null;
 }
 
@@ -110,13 +109,17 @@ const STATUS_BADGE: Record<string, { color: 'success' | 'warning' | 'primary' | 
     'paid-2':       { color: 'success', label: 'Paid' },
     'packed':       { color: 'primary', label: '✓ Packed' },
     'wait-tracking':{ color: 'warning', label: 'รอ Tracking' },
+    'extra-pack':   { color: 'warning', label: 'ของค้าง' },
+    'extra-track':  { color: 'warning', label: 'ของค้าง · รอ Tracking' },
 };
+/** paid-2 is packed in one go with the rest of the order; later the extra pieces are what is left to do. */
+const badgeOf = (o: Order) => STATUS_BADGE[o.extra_pack && o.status !== 'paid-2' ? `extra-${o.extra_pack}` : o.status] ?? { color: 'light' as const, label: o.status };
 
 function QueueItem({ order, selected, onClick }: { order: Order; selected: boolean; onClick: () => void }) {
     const initial = (order.customer.name ?? '?')[0]?.toUpperCase() ?? '?';
     const paidAt = getOrderPaidAt(order);
     const overdue = isOverdue(order);
-    const badge = STATUS_BADGE[order.status] ?? { color: 'light' as const, label: order.status };
+    const badge = badgeOf(order);
     return (
         <button
             type="button"
@@ -193,7 +196,7 @@ export default function BarcodePack() {
     const [selectedLotId, setSelectedLotId] = useState<number | null>(null);
     const [creatingLot, setCreatingLot] = useState(false);
 
-    const [items, setItems] = useState<EnhancedBarcodeOrderItem[]>([]);
+    const [items, setItems] = useState<BarcodeOrderItem[]>([]);
     const [scanned, setScanned] = useState<Record<number, string[]>>({});
     const [loadingItems, setLoadingItems] = useState(false);
     const [itemsError, setItemsError] = useState('');
@@ -215,7 +218,7 @@ export default function BarcodePack() {
     const inlineScanRef = useRef<HTMLInputElement>(null);
     const [searchParams, setSearchParams] = useSearchParams();
     const scannerRef = useRef<Html5Qrcode | null>(null);
-    const itemsRef = useRef<EnhancedBarcodeOrderItem[]>([]);
+    const itemsRef = useRef<BarcodeOrderItem[]>([]);
     const scannedRef = useRef<Record<number, string[]>>({});
     const filteredOrdersRef = useRef<Order[]>([]);
     const selectedOrderRef = useRef<Order | null>(null);
@@ -334,6 +337,7 @@ export default function BarcodePack() {
             setSelectedOrder(order);
 
             const isPackable = order && (
+                !!order.extra_pack ||
                 order.status === 'paid-2' ||
                 (order.status === 'paid-1' && order.is_rts) ||
                 PACKED_STATUSES.has(order.status)
@@ -343,14 +347,14 @@ export default function BarcodePack() {
                 return;
             }
             if (res.items.length === 0) {
-                setItemsError('No items found for this order.');
+                if (!isDone(order)) setItemsError('No items to ship in this order.');   // with an extra bill the server lists only what is left to scan
             } else {
                 setItems(res.items.map(item => {
                     const m = order?.items?.find(oi => oi.item_id === item.order_item_id);
-                    return { ...item, sku: m?.product?.sku, image: m?.product?.image?.thumbnail };
+                    return m ? { ...item, sku: m.product?.sku, image: m.product?.image?.thumbnail } : item;
                 }));
             }
-            if (order && PACKED_STATUSES.has(order.status)) {
+            if (order && isDone(order)) {
                 setLastPackedOrderId(order.id);
                 setParcels([{ carrier: 'kerry', number: '' }]);
                 if (order.lot_id) setSelectedLotId(order.lot_id);
@@ -379,14 +383,15 @@ export default function BarcodePack() {
                 const [y, m, day] = date.split('-');
                 dateParam.createDate = `${day}/${m}/${y}`;
             }
-            // Two parallel fetches so paid-1 RTS orders don't consume slots from the 50-cap shared with paid-2/packed/wait-tracking
-            const [mainRes, rtsRes] = await Promise.all([
+            // Parallel fetches so paid-1 RTS orders don't consume slots from the 50-cap shared with paid-2/packed/wait-tracking; orders sent already come only for a paid extra bill
+            const [mainRes, rtsRes, extraRes] = await Promise.all([
                 getOrders({ ...dateParam, status: 'paid-2,packed,wait-tracking', perPage: 50 }),
                 getOrders({ ...dateParam, status: 'paid-1', perPage: 50 }),
+                getOrders({ ...dateParam, extraPack: true }),
             ]);
             const seen = new Set<number>();
             const combined: Order[] = [];
-            for (const o of [...mainRes.data, ...rtsRes.data]) {
+            for (const o of [...mainRes.data, ...rtsRes.data, ...extraRes.data]) {
                 if (!seen.has(o.id) && isQueueable(o)) { seen.add(o.id); combined.push(o); }
             }
             combined.sort((a, b) => {
@@ -422,12 +427,9 @@ export default function BarcodePack() {
         setLoadingOrders(true);
         try {
             const isNum = /^\d+$/.test(val);
-            const res = await getOrders({
-                status: QUEUE_STATUSES, perPage: 50,
-                ...(isNum ? { memberNo: Number(val) } : { username: val }),
-            });
-            const sorted = res.data
-                .filter(isQueueable)
+            const who = isNum ? { memberNo: Number(val) } : { username: val };
+            const [res, extraRes] = await Promise.all([getOrders({ status: QUEUE_STATUSES, perPage: 50, ...who }), getOrders({ extraPack: true, ...who })]);
+            const sorted = [...res.data.filter(isQueueable), ...extraRes.data.filter(o => !res.data.some(x => x.id === o.id))]
                 .sort((a, b) => (getOrderPaidAt(a)?.getTime() ?? 0) - (getOrderPaidAt(b)?.getTime() ?? 0));
             setOrders(sorted);
             if (sorted.length > 0) void loadItemsForOrderId(sorted[0].id, sorted[0]);
@@ -494,7 +496,8 @@ export default function BarcodePack() {
         if (!valid.length) return;
         setSavingTracking(true);
         try {
-            await saveTracking(lastPackedOrderId, valid);
+            const res = await saveTracking(lastPackedOrderId, valid);
+            if (!res.success) { setToast(`บันทึก Tracking ไม่สำเร็จ${res.message ? `: ${res.message}` : ''}`); return; }   // apiRequest does not throw on 4xx
             setToast(`Order #${lastPackedOrderId} — tracking saved`);
             setLastPackedOrderId(null);
         } catch {
@@ -539,7 +542,7 @@ export default function BarcodePack() {
 
     const tableRows = items.map((item, index) => {
         const scannedCount = scanned[item.product_id]?.length ?? 0;
-        const isPacked = !!selectedOrder && PACKED_STATUSES.has(selectedOrder.status);
+        const isPacked = !!selectedOrder && isDone(selectedOrder);
         const done = isPacked || scannedCount >= item.qty;
         return {
             no:     <div className="text-center">{index + 1}</div>,
@@ -547,7 +550,10 @@ export default function BarcodePack() {
                 ? <img src={item.image} alt="" className="mx-auto h-9 w-9 rounded object-cover bg-gray-100 dark:bg-gray-800" />
                 : <div className="mx-auto flex h-9 w-9 items-center justify-center rounded bg-gray-100 text-gray-400 dark:bg-gray-800">-</div>,
             code:   <span className="font-mono text-xs text-gray-700 dark:text-gray-300">{item.sku || '-'}</span>,
-            name:   <p className="text-sm text-gray-800 dark:text-white/90 line-clamp-2">{item.name}</p>,
+            name:   <>
+                <p className="text-sm text-gray-800 dark:text-white/90 line-clamp-2">{item.name}</p>
+                {!!item.held && <p className="text-theme-xs font-medium text-success-700 dark:text-success-400">🟢 ของค้างจากรอบก่อน {item.held} ชิ้น</p>}
+            </>,
             qty:    <div className="text-center"><Badge color={done ? 'primary' : 'light'} size="sm">{isPacked ? item.qty : scannedCount}/{item.qty}</Badge></div>,
             action: (
                 <div className="text-center">
@@ -560,7 +566,7 @@ export default function BarcodePack() {
         };
     });
 
-    const isPacked = !!selectedOrder && PACKED_STATUSES.has(selectedOrder.status);
+    const isPacked = !!selectedOrder && isDone(selectedOrder);
 
     const mobileShowDetail = !!selectedOrder || loadingItems || !!itemsError;
 
@@ -576,7 +582,7 @@ export default function BarcodePack() {
                 <div className="flex shrink-0 items-center gap-2">
                     <div className="hidden items-center gap-2 sm:flex">
                         <StatPill icon="📦" label="ทั้งหมด" value={orders.length} color="bg-brand-50 dark:bg-brand-500/10" />
-                        <StatPill icon="⏳" label="รอแพ็ค"  value={orders.filter(o => !PACKED_STATUSES.has(o.status)).length} color="bg-warning-50 dark:bg-warning-500/10" />
+                        <StatPill icon="⏳" label="รอแพ็ค"  value={orders.filter(o => !isDone(o)).length} color="bg-warning-50 dark:bg-warning-500/10" />
                         {overdueCount > 0 && <StatPill icon="🔥" label="เร้งด่วน" value={overdueCount} color="bg-error-50 dark:bg-error-500/10" />}
                     </div>
                     <button
@@ -799,6 +805,7 @@ export default function BarcodePack() {
                                             <div className="flex flex-wrap items-center gap-2">
                                                 <span className="text-lg font-extrabold text-gray-800 dark:text-white/90">#{selectedOrder.id}</span>
                                                 {isPacked && <Badge color="success" size="sm">✓ Packed</Badge>}
+                                                {selectedOrder.extra_pack && selectedOrder.status !== 'paid-2' && <Badge color="warning" size="sm">{badgeOf(selectedOrder).label}</Badge>}
                                                 {isOverdue(selectedOrder) && <Badge color="error" size="sm">🔥 ค้างนาน</Badge>}
                                             </div>
                                             <p className="text-[11px] text-gray-400 dark:text-gray-500">
@@ -967,7 +974,7 @@ export default function BarcodePack() {
                                 {isPacked && lastPackedOrderId === null && (
                                     <div className="flex items-center justify-end gap-3">
                                         <span className="text-sm font-medium text-success-600 dark:text-success-400">✓ Packed แล้ว</span>
-                                        {selectedOrder && !['wait-shipping', 'shipped'].includes(selectedOrder.status) && (
+                                        {selectedOrder && (selectedOrder.extra_pack === 'track' || !['wait-shipping', 'shipped'].includes(selectedOrder.status)) && (
                                             <Button size="sm" variant="outline" onClick={() => { setLastPackedOrderId(selectedOrder.id); setParcels([{ carrier: 'kerry', number: '' }]); }}>
                                                 + Add Tracking
                                             </Button>

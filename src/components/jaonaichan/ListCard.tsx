@@ -1,5 +1,6 @@
 import type { Order } from "../../interfaces/order.jaonaichan";
 import { STATUS_PROGRESS } from "../../config/orderStatus.jaonaichan";
+import { baht } from "../../utils/baht";
 import OrderStatusBadge from "./OrderStatusBadge";
 
 type PaymentMethod = "promptpay_qr" | "bank_transfer" | "cod";
@@ -74,7 +75,7 @@ export default function ListCard({ order, onView, onInvoice, onUpdateStatus, onP
       {/* Total + payment method */}
       <div className="flex items-center justify-between mb-3">
         <span className="text-base font-bold text-gray-900 dark:text-white">
-          ฿{displayTotal.toLocaleString()}
+          {baht(displayTotal)}
         </span>
         {!compact && (
           <span className="text-xs text-gray-400">
@@ -92,7 +93,7 @@ export default function ListCard({ order, onView, onInvoice, onUpdateStatus, onP
           <div className="flex justify-between items-center">
             <span className="text-xs text-gray-500 dark:text-gray-400">{pct}%</span>
             <span className="text-xs text-gray-400 dark:text-gray-500">
-              {(order.bill1?.status === "paid" ? 1 : 0) + (!order.is_rts && order.bill2?.status === "paid" ? 1 : 0)}/{order.is_rts ? 1 : 2}
+              {(order.bill1?.status === "paid" ? 1 : 0) + (!order.is_rts && ["paid", "no-payment"].includes(order.bill2?.status ?? "") ? 1 : 0)}/{order.is_rts ? 1 : 2}
             </span>
           </div>
           <div className="h-1.5 w-full rounded-full bg-gray-100 dark:bg-gray-700">

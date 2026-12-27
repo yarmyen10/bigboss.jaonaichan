@@ -5,8 +5,20 @@ export type Bill2Field = "china" | "import" | "extraItems" | "extraShipping";
 /** What is entered for ONE piece, whole baht. null = left empty; the server takes that for china / import only, and refuses to publish it. */
 export type Bill2Cells = Record<Bill2Field, number | null>;
 
+/** Every ordered piece is in one of them; ship + hold + refund = qty. */
+export type Bill2Part = "ship" | "hold" | "refund";
+
+/** Why pieces are refunded; the customer reads it. Codes of the server (theme bill2_api.php REASONS). */
+export const BILL2_REASONS = { out: "สินค้าหมด", damaged: "สินค้าเสียหาย", short: "ร้านส่งไม่ครบ" };
+export type Bill2Reason = keyof typeof BILL2_REASONS;
+
+/** One order item split by hand. reason "" = nothing is refunded */
+export interface Bill2Split extends Record<Bill2Part, number> {
+  reason: Bill2Reason | "";
+}
+
 /** Product + its price in the China bill: options of the same price share a row. */
-export interface Bill2Row extends Bill2Cells {
+export interface Bill2Row extends Bill2Cells, Record<Bill2Part, number> {
   /** "product id:price in satang" */
   key: string;
   sku: string;
@@ -19,29 +31,59 @@ export interface Bill2Row extends Bill2Cells {
   /** pieces in orders whose Bill 1 is paid */
   qty: number;
   defaults: { china: number; import: number };
+  /** options a confirmed Purchase Order got too few of. over = pieces neither bought nor refunded: the admin split them so */
+  po: { option: string; got: number; short: number; over: number }[];
+  /** only on carryRows: the rounds ("25") the pieces were held back in */
+  from?: string[];
 }
 
-/** Line totals (per piece × qty); goods = what Bill 1 took for the line. */
-export interface Bill2Line extends Record<Bill2Field, number> {
+/** Line totals (per piece × ship); goods = what Bill 1 took for the line, all pieces. */
+export interface Bill2Line extends Record<Bill2Field, number>, Bill2Split {
   itemId: number;
+  /** the row it is entered in, null = a product of no row */
+  key: string | null;
+  refundAmount: number;
+  /** split by hand, not by the Purchase Order */
+  edited: boolean;
+  /** the quantity was edited after it was split */
+  stale: boolean;
   name: string;
   option: string;
   image: string;
   qty: number;
   goods: number;
+  /** only pieces an earlier round ("25") held back, the rest of this block with it. They can be on the Bill 2 of the customer's order in this round, which did not sell them. */
+  from?: string;
+  /** the order they were bought in */
+  no?: string;
+  /** when its Bill 1 was paid: ISO, UTC. Only while the line can change. */
+  paidAt?: string;
+  /** nothing here changes this line any more */
+  locked?: boolean;
 }
 
 export interface Bill2Order extends Record<Bill2Field, number> {
+  /** with `extra` it names the bill: one order can have several */
   id: number;
+  /** null = the order's own Bill 2 (it can carry pieces an earlier round held back, see Bill2Line.from) · else a bill of only such pieces, issued on the order they were bought in: its number, 0 = not issued yet */
+  extra: number | null;
+  /** only with extra: the round ("25") the pieces were held back in */
+  from?: string;
   no: string;
   memberNo: number;
   name: string;
-  /** new = the customer does not see it · edited = sees the amount from before the edit · verify = slip sent */
-  state: "new" | "edited" | "published" | "verify" | "paid";
+  /** when Bill 1 was paid: ISO, UTC */
+  paidAt: string;
+  /** new = the customer does not see it · edited = sees the amount from before the edit · verify = slip sent · packed = nothing to pay, and packing has begun · waiting = held pieces that have not arrived: no bill */
+  state: "new" | "edited" | "published" | "verify" | "paid" | "packed" | "waiting";
+  /** nothing here changes this bill any more */
+  locked: boolean;
   /** why publishing leaves it alone, null = it does not */
   block: string | null;
   canRecall: boolean;
+  /** below 0 = the shop owes it to the customer */
   amount: number;
+  refundAmount: number;
   /** what the customer sees now, null = nothing */
   customerAmount: number | null;
   lines: Bill2Line[];
@@ -61,6 +103,8 @@ export interface Bill2State {
   savedAt: string | null;
   localShipping: number;
   rows: Bill2Row[];
+  /** pieces earlier rounds held back; keys start with "c", entered and sent like the others */
+  carryRows: Bill2Row[];
   orders: Bill2Order[];
   /** orders of the round whose Bill 1 is not paid: not counted, not billed */
   unpaidBill1: number;
@@ -74,12 +118,15 @@ export interface Bill2Request {
   /** null = the default */
   localShipping?: number | null;
   rows?: Record<string, Bill2Cells>;
-  /** recall: only this order */
+  /** by order item, what was split by hand since the last save, null = back to automatic; draft and publish are refused without it */
+  lines?: Record<string, Bill2Split | null>;
+  /** recall: only this order, extra = that extra bill of it */
   orderId?: number;
+  extra?: number;
 }
 
 /** publish and recall say how many they did and which they could not */
-export type Bill2Result = Bill2State & { done?: number; skipped?: { id: number; no: string; reason: string }[] };
+export type Bill2Result = Bill2State & { done?: number; skipped?: { id: number; extra: number | null; no: string; reason: string }[] };
 
 /** A refusal is WordPress's error body, not a thrown error: no `rows`. */
 export interface Bill2Refusal {
