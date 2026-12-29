@@ -44,7 +44,12 @@ const PART: Record<"hold" | "refund", { tag: (l: Bill2Line) => string; note: (l:
   hold: { tag: () => "🟠 ค้างจัดส่ง · ติดด่าน", note: () => "ยังไม่เก็บค่าส่งและค่านำเข้า", tint: "bg-warning-50 dark:bg-warning-500/10", text: "text-warning-700 dark:text-orange-400" },
   refund: { tag: l => `🔴 ${BILL2_REASONS[l.reason || "out"]} · คืนเงิน`, note: l => `คืนเงิน ${baht(-l.refundAmount)}`, tint: "bg-error-50 dark:bg-error-500/10", text: "text-error-700 dark:text-error-400" },
 };
-const marks = (o: Bill2Order) => `${has(o, "hold") ? "🟠" : ""}${has(o, "refund") ? "🔴" : ""}${isFree(o) ? "🟣" : ""}`;
+/** What the customer won, a row each. */
+const prizesOf = (o: Bill2Order) => [
+  ...(o.gifts ?? []).map(g => ({ name: g.reason, qty: g.qty, from: g.from, note: g.later ? "ฟรี · ส่งพร้อมของรอบหน้า" : "ฟรี" })),
+  ...(isFree(o) ? [{ name: "ฟรีค่าส่งไทย", qty: 1, from: "", note: "ฟรี" }] : []),
+];
+const marks = (o: Bill2Order) => `${has(o, "hold") ? "🟠" : ""}${has(o, "refund") ? "🔴" : ""}${prizesOf(o).length ? "🟣" : ""}`;
 const Amount = ({ n }: { n: number }) => <span className={`shrink-0 tabular-nums ${n < 0 ? "text-error-600" : ""}`}>{n < 0 ? `คืน ${baht(-n)}` : baht(n)}</span>;
 
 function note(o: Bill2Order): string {
@@ -53,10 +58,10 @@ function note(o: Bill2Order): string {
   return o.customerAmount === null ? "ตามที่กรอกอยู่ ลูกค้ายังไม่เห็น" : `ตามที่กรอกอยู่ ลูกค้ายังเห็นยอดเดิม ${baht(o.customerAmount)}`;
 }
 
-const FreeShipping = () => (
-  <div className="flex min-h-12 flex-col justify-center">
-    <p className="text-theme-xs font-semibold text-theme-purple-700 dark:text-theme-purple-500">🟣 ผู้โชคดีสุ่มรางวัล</p>
-    <p className="font-medium text-gray-800 dark:text-white/90">ฟรีค่าส่งไทย</p>
+const Prize = ({ name, from }: { name: string; from: string }) => (
+  <div className="flex min-h-12 min-w-0 flex-col justify-center">
+    <p className="text-theme-xs font-semibold text-theme-purple-700 dark:text-theme-purple-500">🟣 ผู้โชคดีสุ่มรางวัล{from && ` · จากรอบ ${from}`}</p>
+    <p className="break-words font-medium text-gray-800 dark:text-white/90">{name}</p>
   </div>
 );
 
@@ -141,14 +146,14 @@ export default function Bill2Preview({ title, orders, incomplete, onRecall, onCl
                           : <td colSpan={4} className={`px-2 py-2 text-end font-medium tabular-nums ${PART[part].text}`}>{PART[part].note(l)}</td>}
                       </tr>
                     )))}
-                    {isFree(o) && (
-                      <tr className={`${LINE} bg-theme-purple-50 dark:bg-theme-purple-500/10`}>
-                        <td className="py-2 pl-3"><FreeShipping /></td>
-                        <td className="px-2 py-2 text-end tabular-nums">×1</td>
+                    {prizesOf(o).map((p, i) => (
+                      <tr key={`prize${i}`} className={`${LINE} bg-theme-purple-50 dark:bg-theme-purple-500/10`}>
+                        <td className="py-2 pl-3"><Prize name={p.name} from={p.from} /></td>
+                        <td className="px-2 py-2 text-end tabular-nums">×{p.qty}</td>
                         <td className="px-2 py-2 text-end">–</td>
-                        <td colSpan={4} className="px-2 py-2 text-end font-medium text-theme-purple-700 dark:text-theme-purple-500">ฟรี</td>
+                        <td colSpan={4} className="px-2 py-2 text-end font-medium text-theme-purple-700 dark:text-theme-purple-500">{p.note}</td>
                       </tr>
-                    )}
+                    ))}
                   </tbody>
                 </table>
               ) : (
@@ -164,7 +169,7 @@ export default function Bill2Preview({ title, orders, incomplete, onRecall, onCl
                       {part !== "ship" && <p className={`text-end font-medium tabular-nums ${PART[part].text}`}>{PART[part].note(l)}</p>}
                     </li>
                   )))}
-                  {isFree(o) && <li className={`${LINE} flex items-center justify-between gap-3 bg-theme-purple-50 p-3 text-theme-sm dark:bg-theme-purple-500/10`}><FreeShipping /><span className="font-medium text-theme-purple-700 dark:text-theme-purple-500">ฟรี</span></li>}
+                  {prizesOf(o).map((p, i) => <li key={`prize${i}`} className={`${LINE} flex items-center justify-between gap-3 bg-theme-purple-50 p-3 text-theme-sm dark:bg-theme-purple-500/10`}><Prize name={p.name} from={p.from} /><span className="shrink-0 text-end font-medium text-theme-purple-700 dark:text-theme-purple-500"><span className="block tabular-nums">×{p.qty}</span>{p.note}</span></li>)}
                 </ul>
               )}
               <dl aria-label="สรุปยอด" className="space-y-2 text-sm text-gray-700 dark:text-gray-300">

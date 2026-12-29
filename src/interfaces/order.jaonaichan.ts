@@ -2,7 +2,7 @@
 // Shared primitives
 // =============================================================================
 
-import type { Bill2Reward } from './bill2.jaonaichan'
+import type { Bill2Gift, Bill2Reward } from './bill2.jaonaichan'
 import type { InvoiceLineItem } from './invoice.jaonaichan'
 
 export type BillStatus = 'pending' | 'submitted' | 'paid' | 'cancelled' | 'draft' | 'no-payment' // no-payment = a published Thai bill of 0 or less
@@ -61,6 +61,8 @@ export interface Bill {
     refund?: number
     /** bill 2: discounts, already taken off amount, and free Thai shipping (absent on an older server) */
     rewards?: Bill2Reward[]
+    /** bill 2: the gifts of rewards and those of earlier orders that go with it (absent on an older server) */
+    gifts?: Bill2Gift[]
     /** this order's Bill 2 is the merge's bill: Bill 2 Unit Prices must not price it (absent on an older server = false) */
     merged?: boolean
 }
@@ -279,6 +281,7 @@ export interface OrderExtraBill {
     paid_at: string | null
     sent_at: string | null
     recalled: boolean             // taken back while its slip was being checked
+    gifts?: { reason: string; qty: number }[]   // of earlier orders, that go with it (absent on an older server)
     slip: boolean
 }
 

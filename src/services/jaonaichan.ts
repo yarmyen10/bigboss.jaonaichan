@@ -341,11 +341,12 @@ export async function validateBarcode(barcode: string): Promise<ValidateBarcodeR
 export async function confirmPack(
     orderId: number,
     scanned: Record<number, string[]>,
+    gifts: string[],
     lotId?: number
 ): Promise<ConfirmPackResponse> {
     return apiRequest(BARCODE_PACK_ENDPOINT, {
         method: 'POST',
-        body: JSON.stringify({ action: 'confirm_pack', order_id: orderId, scanned, lot_id: lotId }),
+        body: JSON.stringify({ action: 'confirm_pack', order_id: orderId, scanned, gifts, lot_id: lotId }),
     });
 }
 

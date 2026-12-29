@@ -17,7 +17,7 @@ import {
     getLots,
     createLot,
 } from '../../services/jaonaichan';
-import type { BarcodeOrderItem, TrackingParcel } from '../../interfaces/barcode.jaonaichan';
+import type { BarcodeGift, BarcodeOrderItem, TrackingParcel } from '../../interfaces/barcode.jaonaichan';
 import type { Lot } from '../../interfaces/lot.jaonaichan';
 import type { Order } from '../../interfaces/order.jaonaichan';
 
@@ -40,6 +40,7 @@ const CONFIRM_PACK_ERRORS: Record<string, string> = {
     pack_over_quantity:    'สแกนเกินจำนวนที่สั่ง หรือแพ็คไปแล้ว กรุณาสแกนใหม่',
     barcode_wrong_product: 'มีบาร์โค้ดที่ไม่ตรงกับสินค้าในรายการนี้ กรุณาสแกนใหม่',
     barcode_not_found:     'ไม่พบบาร์โค้ดนี้ หรือถูกแพ็คไปแล้ว กรุณาสแกนใหม่',
+    gifts_not_packed:      'ของรางวัลของออเดอร์นี้เปลี่ยนไป กรุณาสแกนและติ๊กใหม่',
     order_not_packable:    'ออเดอร์นี้อยู่ในสถานะที่แพ็คไม่ได้',
     pack_busy:             'ระบบกำลังประมวลผลออเดอร์นี้อยู่ กรุณากดยืนยันอีกครั้ง',
 };
@@ -198,6 +199,7 @@ export default function BarcodePack() {
 
     const [items, setItems] = useState<BarcodeOrderItem[]>([]);
     const [scanned, setScanned] = useState<Record<number, string[]>>({});
+    const [gifts, setGifts] = useState<BarcodeGift[]>([]);   // packed = ticked here, or in the parcel already
     const [loadingItems, setLoadingItems] = useState(false);
     const [itemsError, setItemsError] = useState('');
     const [cameraOpen, setCameraOpen] = useState(false);
@@ -324,6 +326,7 @@ export default function BarcodePack() {
         setLoadingItems(true);
         setItemsError('');
         setItems([]);
+        setGifts([]);
         setScanned({});
         setScanResult(null);
         setLastPackedOrderId(null);
@@ -346,8 +349,9 @@ export default function BarcodePack() {
                 setItemsError(`Order #${id} status "${order?.status ?? '?'}" — ไม่อยู่ในเงื่อนไขการแพ็ค`);
                 return;
             }
+            setGifts(res.gifts ?? []);
             if (res.items.length === 0) {
-                if (!isDone(order)) setItemsError('No items to ship in this order.');   // with an extra bill the server lists only what is left to scan
+                if (!isDone(order) && !res.gifts?.some(g => !g.packed)) setItemsError('No items to ship in this order.');   // with an extra bill the server lists only what is left to scan
             } else {
                 setItems(res.items.map(item => {
                     const m = order?.items?.find(oi => oi.item_id === item.order_item_id);
@@ -372,6 +376,7 @@ export default function BarcodePack() {
     const handleLoadOrders = async (date?: string | null, preferredOrderId?: number | null) => {
         setSelectedOrder(null);
         setItems([]);
+        setGifts([]);
         setScanned({});
         setScanResult(null);
         setItemsError('');
@@ -420,6 +425,7 @@ export default function BarcodePack() {
         setOrders([]);
         setSelectedOrder(null);
         setItems([]);
+        setGifts([]);
         setScanned({});
         setScanResult(null);
         setItemsError('');
@@ -463,7 +469,7 @@ export default function BarcodePack() {
         setConfirming(true);
         try {
             const packedId = selectedOrder.id;
-            const res = await confirmPack(packedId, scanned, selectedLotId ?? undefined);
+            const res = await confirmPack(packedId, scanned, gifts.filter(g => g.packed).map(g => g.key), selectedLotId ?? undefined);
             if (!res.success) {
                 // apiRequest does not throw on 4xx: the server refused and consumed nothing, so do NOT clear the order as packed
                 setToast(CONFIRM_PACK_ERRORS[res.code ?? ''] ?? `แพ็คไม่สำเร็จ${res.message ? `: ${res.message}` : ''}`);
@@ -473,6 +479,7 @@ export default function BarcodePack() {
             setLastPackedOrderId(packedId);
             setParcels([{ carrier: 'kerry', number: '' }]);
             setItems([]);
+            setGifts([]);
             setScanned({});
             setScanResult(null);
             const idx = orders.findIndex(o => o.id === packedId);
@@ -526,7 +533,8 @@ export default function BarcodePack() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    const allScanned = items.length > 0 && items.every(item => (scanned[item.product_id]?.length ?? 0) >= item.qty);
+    const allScanned = items.every(item => (scanned[item.product_id]?.length ?? 0) >= item.qty);
+    const canConfirm = items.length + gifts.length > 0 && allScanned && gifts.every(g => g.packed) && !confirming;
     const isHttps = window.location.protocol === 'https:';
     const overdueCount = orders.filter(isOverdue).length;
 
@@ -821,7 +829,7 @@ export default function BarcodePack() {
                                         {/* Confirm Pack — hidden on mobile, shown sm+ */}
                                         {!isPacked && (
                                             <div className="hidden sm:block">
-                                                <Button size="sm" variant="orange" disabled={!allScanned || confirming} onClick={() => void handleConfirmPack()}>
+                                                <Button size="sm" variant="orange" disabled={!canConfirm} onClick={() => void handleConfirmPack()}>
                                                     {confirming ? 'Confirming…' : 'Confirm Pack'}
                                                 </Button>
                                             </div>
@@ -830,7 +838,7 @@ export default function BarcodePack() {
                                     {/* Mobile action bar — Confirm Pack full width */}
                                     {!isPacked && (
                                         <div className="px-3 pb-3 sm:hidden">
-                                            <Button variant="orange" className="w-full" disabled={!allScanned || confirming} onClick={() => void handleConfirmPack()}>
+                                            <Button variant="orange" className="w-full" disabled={!canConfirm} onClick={() => void handleConfirmPack()}>
                                                 {confirming ? 'Confirming…' : 'Confirm Pack'}
                                             </Button>
                                         </div>
@@ -915,6 +923,24 @@ export default function BarcodePack() {
                                 {/* Items table */}
                                 {items.length > 0 && !loadingItems && (
                                     <BasicTableOne columns={ITEM_COLUMNS} rows={tableRows} />
+                                )}
+
+                                {gifts.length > 0 && !loadingItems && (
+                                    <ul aria-label="ของรางวัล" className="divide-y divide-white overflow-hidden rounded-xl bg-theme-purple-50 dark:divide-gray-800 dark:bg-theme-purple-500/10">
+                                        {gifts.map(gift => (
+                                            <li key={gift.key}>
+                                                <label className={`flex min-h-12 items-center gap-3 px-4 py-3 ${isPacked ? '' : 'cursor-pointer'}`}>
+                                                    <input type="checkbox" className="size-5 shrink-0 accent-brand-500" checked={gift.packed} disabled={isPacked || confirming}
+                                                        onChange={e => setGifts(list => list.map(g => g.key === gift.key ? { ...g, packed: e.target.checked } : g))} />
+                                                    <span className="shrink-0 text-sm font-medium text-gray-700 dark:text-gray-300">ใส่แล้ว</span>
+                                                    <span className="min-w-0 flex-1">
+                                                        <span className="block text-theme-xs font-semibold text-theme-purple-700 dark:text-theme-purple-500">🟣 ของรางวัล</span>
+                                                        <span className="block break-words text-sm text-gray-800 dark:text-white/90">{gift.name} × {gift.qty}</span>
+                                                    </span>
+                                                </label>
+                                            </li>
+                                        ))}
+                                    </ul>
                                 )}
 
                                 {/* Tracking — shown after pack */}
@@ -1059,7 +1085,7 @@ export default function BarcodePack() {
                                 'ตรวจสอบชื่อและที่อยู่จัดส่ง',
                                 'ยิง barcode ที่ช่องสีน้ำเงิน หรือกด 📷 เปิดกล้อง',
                                 'สแกนซ้ำจนตัวเลข Qty ครบทุก item (badge เปลี่ยนเป็นสีน้ำเงิน)',
-                                'กด Confirm Pack (ปุ่มเปิดเมื่อสแกนครบ)',
+                                'กด Confirm Pack (ปุ่มเปิดเมื่อสแกนครบ และติ๊ก "ใส่แล้ว" ที่ของรางวัลครบ)',
                                 'ใส่เลข tracking → Save & Mark Shipped หรือ Skip',
                             ].map((text, i) => (
                                 <li key={i} className="flex gap-3">

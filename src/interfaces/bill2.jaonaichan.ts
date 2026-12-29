@@ -17,12 +17,24 @@ export interface Bill2Split extends Record<Bill2Part, number> {
   reason: Bill2Reason | "";
 }
 
-/** Given to one customer on this bill; the customer reads the reason. freeShipping = no Thai shipping and no Extra Shipping on the whole bill, amount 0. */
+/** Given to one customer on this bill; the customer reads the reason. freeShipping = no Thai shipping and no Extra Shipping on the whole bill, amount 0. gift = reason is its name, amount 0. */
 export interface Bill2Reward {
-  type: "discount" | "freeShipping";
+  type: "gift" | "discount" | "freeShipping";
   /** whole baht */
   amount: number;
   reason: string;
+  /** only of a gift: pieces */
+  qty?: number;
+}
+
+/** A gift on a bill: its own, or (from = that round, "25") one an earlier order could not send. */
+export interface Bill2Gift {
+  reason: string;
+  qty: number;
+  /** "" = given on this bill */
+  from: string;
+  /** this bill ships nothing: the gift goes with the customer's next bill that does */
+  later: boolean;
 }
 
 /** Product + its price in the China bill: options of the same price share a row. */
@@ -104,6 +116,8 @@ export interface Bill2Order extends Record<Bill2Field, number> {
   rewards?: Bill2Reward[];
   /** the discounts of rewards, already taken off amount */
   discount?: number;
+  /** absent on an older server, which refuses gifts */
+  gifts?: Bill2Gift[];
   /** false = the bill can no longer change, or is an extra bill: the server refuses rewards for it */
   canReward?: boolean;
 }

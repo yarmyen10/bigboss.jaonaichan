@@ -171,8 +171,8 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
     const extra = l.extraItems + l.extraShipping;
     return { id: l.item_id, name: l.name, from: `ของค้างจากรอบ ${l.from} · ${l.no}`, qty: l.ship + l.hold + l.refund, line: l, extra, cs: l.china, fee: l.import, total: extra + l.china + l.import };
   }));
-  const extras = rows.reduce((n, r) => n + r.extra, 0), refund = bill2.refund ?? 0, rewards = bill2.rewards ?? [];
-  const hasData = rows.some(r => r.total > 0 || r.line.ship < r.qty) || (bill2.local_shipping ?? 0) > 0 || rewards.length > 0;
+  const extras = rows.reduce((n, r) => n + r.extra, 0), refund = bill2.refund ?? 0, rewards = (bill2.rewards ?? []).filter(r => r.type !== "gift"), gifts = bill2.gifts ?? [];
+  const hasData = rows.some(r => r.total > 0 || r.line.ship < r.qty) || (bill2.local_shipping ?? 0) > 0 || rewards.length > 0 || gifts.length > 0;
 
   if (!hasData) {
     return <p className="text-sm text-gray-400 dark:text-gray-500">No Bill 2 data yet.</p>;
@@ -227,6 +227,12 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
                 <td className="whitespace-nowrap px-3 py-3 text-right text-theme-sm font-medium text-error-600">{baht(-refund)}</td>
               </tr>
             )}
+            {gifts.map((g, i) => (
+              <tr key={`gift${i}`}>
+                <td colSpan={6} className="break-words px-3 py-3 text-theme-sm text-gray-500 dark:text-gray-400">{[`🟣 ของรางวัล · ${g.reason} × ${g.qty}`, g.from && `จากรอบ ${g.from}`, g.later && "ส่งพร้อมของรอบหน้า"].filter(Boolean).join(" · ")}</td>
+                <td className="whitespace-nowrap px-3 py-3 text-right text-theme-sm font-medium text-gray-800 dark:text-white/90">ฟรี</td>
+              </tr>
+            ))}
             {rewards.map((r, i) => (
               <tr key={i}>
                 <td colSpan={6} className="break-words px-3 py-3 text-theme-sm text-gray-500 dark:text-gray-400">{r.type === "freeShipping" ? "🟣 ฟรีค่าส่งไทย" : `🏷️ ส่วนลด${r.reason && ` · ${r.reason}`}`}</td>
@@ -474,7 +480,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   // one row per bill: the merge's own list (labels, bills brought from other orders, "หักแล้ว") or the order's Bill 1 / Bill 2
   type BillRow = { key: string; n: number; label: string; state: OrderBillState; paidAt: string | null; note: string; amount: number; slip: string | null; reVerify: 1 | 2 | null; extra?: OrderExtraBill };
   const extraRows: BillRow[] = (meta?.extras ?? []).map(b => ({ key: `extra-${b.n}`, n: b.n, label: b.name, state: b.state, paidAt: b.paid_at, amount: b.amount,
-    note: b.recalled ? " · ถูกดึงกลับระหว่างตรวจสลิป กรุณาตรวจว่าลูกค้าโอนแล้วหรือไม่" : ` · ของค้างจากรอบ ${b.from}${b.sent_at ? " · ส่งแล้ว" : ""}`,
+    note: b.recalled ? " · ถูกดึงกลับระหว่างตรวจสลิป กรุณาตรวจว่าลูกค้าโอนแล้วหรือไม่" : ` · ของค้างจากรอบ ${b.from}${(b.gifts ?? []).map(g => ` · 🟣 ${g.reason} × ${g.qty}`).join("")}${b.sent_at ? " · ส่งแล้ว" : ""}`,
     slip: extraSlips[`${displayed.id}/${b.n}`] ?? null, reVerify: null, extra: b }));
   const ownRows: BillRow[] = !meta ? [] : lines
     ? lines.map((l, i) => ({ key: `${l.order_id}-${l.n}-${i}`, n: l.n, label: l.label, state: l.state, paidAt: l.paid_at, note: l.note ? ` · ${l.note}` : "", amount: l.amount,
