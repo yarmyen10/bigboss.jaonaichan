@@ -17,6 +17,14 @@ export interface Bill2Split extends Record<Bill2Part, number> {
   reason: Bill2Reason | "";
 }
 
+/** Given to one customer on this bill; the customer reads the reason. freeShipping = no Thai shipping and no Extra Shipping on the whole bill, amount 0. */
+export interface Bill2Reward {
+  type: "discount" | "freeShipping";
+  /** whole baht */
+  amount: number;
+  reason: string;
+}
+
 /** Product + its price in the China bill: options of the same price share a row. */
 export interface Bill2Row extends Bill2Cells, Record<Bill2Part, number> {
   /** "product id:price in satang" */
@@ -92,6 +100,12 @@ export interface Bill2Order extends Record<Bill2Field, number> {
   /** Edit Bill's "ปรับยอดอื่นๆ", part of the amount */
   adjustment: number;
   adjustmentReason: string;
+  /** absent on an older server */
+  rewards?: Bill2Reward[];
+  /** the discounts of rewards, already taken off amount */
+  discount?: number;
+  /** false = the bill can no longer change, or is an extra bill: the server refuses rewards for it */
+  canReward?: boolean;
 }
 
 export interface Bill2State {
@@ -120,6 +134,8 @@ export interface Bill2Request {
   rows?: Record<string, Bill2Cells>;
   /** by order item, what was split by hand since the last save, null = back to automatic; draft and publish are refused without it */
   lines?: Record<string, Bill2Split | null>;
+  /** by order id: everything it gets, [] = nothing; an order left out keeps what is saved */
+  rewards?: Record<number, Bill2Reward[]>;
   /** recall: only this order, extra = that extra bill of it */
   orderId?: number;
   extra?: number;

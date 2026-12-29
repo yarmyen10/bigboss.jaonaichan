@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Bill2Action, Bill2Cells, Bill2Field, Bill2Line, Bill2Order, Bill2Refusal, Bill2Request, Bill2Result, Bill2Row, Bill2Split, Bill2State } from "../../interfaces/bill2.jaonaichan";
+import type { Bill2Action, Bill2Cells, Bill2Field, Bill2Line, Bill2Order, Bill2Refusal, Bill2Request, Bill2Result, Bill2Reward, Bill2Row, Bill2Split, Bill2State } from "../../interfaces/bill2.jaonaichan";
 import { getBill2Round, sendBill2 } from "../../services/jaonaichan";
 
 export const REQUIRED: Bill2Field[] = ["china", "import"];
@@ -13,6 +13,7 @@ const toNumber = (text: string, empty: number | null) => (text === "" ? empty : 
 
 type Edits = Record<string, string>;
 type Lines = Record<string, Bill2Split | null>;
+type Rewards = Record<number, Bill2Reward[]>;
 
 /** A customer's line of a row, as it is split now, on the bill `order`; no / paidAt = of the order it was bought in, byHand = the admin set it, saved or not. */
 export type RowLine = Bill2Line & { order: Bill2Order; no: string; paidAt: string; locked: boolean; byHand: boolean };
@@ -25,7 +26,8 @@ export function useBill2Round(round: string) {
   const [data, setData] = useState<Bill2State | null>(null);
   const [edits, setEdits] = useState<Edits>({});
   const [lines, setLines] = useState<Lines>({});   // order item id → how the admin split it, null = back to automatic
-  const [preview, setPreview] = useState<{ edits: Edits; lines: Lines; state: Bill2State | null } | null>(null);   // the answer for exactly these edits; state null = it failed
+  const [rewards, setRewards] = useState<Rewards>({});   // order id → all it gets, only the orders that differ from what is saved
+  const [preview, setPreview] = useState<{ edits: Edits; lines: Lines; rewards: Rewards; state: Bill2State | null } | null>(null);   // the answer for exactly these edits; state null = it failed
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -48,14 +50,15 @@ export function useBill2Round(round: string) {
       setData(res);
       setEdits({});
       setLines({});
+      setRewards({});
       setPreview(null);
     } else setLoadError(true);
     setIsLoading(false);
   }, [round]);
   useEffect(() => { void load(); }, [load]);
 
-  const dirty = Object.keys(edits).length > 0 || Object.keys(lines).length > 0;
-  const answered = preview?.edits === edits && preview.lines === lines;
+  const dirty = Object.keys(edits).length > 0 || Object.keys(lines).length > 0 || Object.keys(rewards).length > 0;
+  const answered = preview?.edits === edits && preview.lines === lines && preview.rewards === rewards;
   const fresh = dirty ? (answered ? preview.state : null) : data;
   const shown = fresh ?? preview?.state ?? data;   // while it is being worked out: the last bills
   const allRows = (state: Bill2State | null) => (state ? [...state.rows, ...state.carryRows] : []);
@@ -97,6 +100,13 @@ export function useBill2Round(round: string) {
     });
   };
 
+  const rewardsOf = (order: Bill2Order) => (order.canReward ? rewards[order.id] : undefined) ?? order.rewards ?? [];
+  const reward = (order: Bill2Order, list: Bill2Reward[]) => setRewards(old => {
+    const next = { ...old, [order.id]: list }, was = data?.orders.find(o => o.id === order.id && o.extra === null)?.rewards ?? [];
+    if (JSON.stringify(list) === JSON.stringify(was)) delete next[order.id];
+    return next;
+  });
+
   const localBad = !isWhole(local);
   const invalid = localBad || Object.values(edits).some(v => !isWhole(v));
   const missing = allRows(shown).filter(ships).flatMap(row => REQUIRED.filter(f => text(row, f) === "").map(field => ({ row, field })));
@@ -107,6 +117,7 @@ export function useBill2Round(round: string) {
     localShipping: toNumber(local, null),
     rows: Object.fromEntries(allRows(shown).map(row => [row.key, Object.fromEntries(FIELDS.map(f => [f, toNumber(text(row, f), REQUIRED.includes(f) ? null : 0)])) as Bill2Cells])),
     lines,
+    rewards: Object.fromEntries(shown.orders.filter(o => o.canReward && rewards[o.id]).map(o => [o.id, rewards[o.id]])),   // one that was paid meanwhile would make the server refuse everything
   };
 
   const ask = async (action: Bill2Action, request: Bill2Request | null): Promise<Bill2Result | Bill2Refusal> => {
@@ -126,7 +137,7 @@ export function useBill2Round(round: string) {
     const res = await ask("preview", body());
     if (n !== latest.current || p !== asked.current) return null;
     const state = "rows" in res ? res : null;
-    setPreview({ edits, lines, state });
+    setPreview({ edits, lines, rewards, state });
     return state;
   };
   const run = useRef(calculate);
@@ -135,7 +146,7 @@ export function useBill2Round(round: string) {
     if (!dirty || invalid) return;
     timer.current = window.setTimeout(() => void run.current(), 500);
     return () => clearTimeout(timer.current);
-  }, [edits, lines, dirty, invalid]);
+  }, [edits, lines, rewards, dirty, invalid]);
 
   /** draft and publish send what is typed, recall does not (what is typed stays) */
   const write = async (action: "draft" | "publish" | "recall", order?: Bill2Order): Promise<Bill2Result | Bill2Refusal> => {
@@ -146,15 +157,18 @@ export function useBill2Round(round: string) {
       setData(res);
       setPreview(null);
       setEdits(old => (action === "recall" ? { ...old } : {}));   // a new object: the bills of what is typed have to be asked again
-      if (action !== "recall") setLines({});
-    }
+      if (action !== "recall") {
+        setLines({});
+        setRewards({});
+      }
+    } else if (n === latest.current && "code" in res && res.code === "reward_locked") setRewards(old => ({ ...old }));   // asks for the bills again: they say which order it is, and the next try leaves it out
     setIsSaving(false);
     return res;
   };
 
   return {
     data, shown, isLoading, loadError, isSaving, reload: load,
-    text, local, setLocal, setCells, linesOf, ships, split, unsplit, localBad, isWhole, invalid, missing, dirty,
+    text, local, setLocal, setCells, linesOf, ships, split, unsplit, rewardsOf, reward, localBad, isWhole, invalid, missing, dirty,
     calculating: dirty && !invalid && !answered,
     calcFailed: dirty && answered && preview.state === null,
     calculate, write,

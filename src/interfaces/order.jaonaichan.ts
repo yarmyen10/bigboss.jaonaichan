@@ -2,6 +2,7 @@
 // Shared primitives
 // =============================================================================
 
+import type { Bill2Reward } from './bill2.jaonaichan'
 import type { InvoiceLineItem } from './invoice.jaonaichan'
 
 export type BillStatus = 'pending' | 'submitted' | 'paid' | 'cancelled' | 'draft' | 'no-payment' // no-payment = a published Thai bill of 0 or less
@@ -58,6 +59,8 @@ export interface Bill {
     carry?: { item_id: number; no: string; from: string; name: string; ship: number; hold: number; refund: number; reason: string; price: number; china: number; import: number; extraItems: number; extraShipping: number }[]
     /** bill 2: money for the refunded pieces, already taken off amount */
     refund?: number
+    /** bill 2: discounts, already taken off amount, and free Thai shipping (absent on an older server) */
+    rewards?: Bill2Reward[]
     /** this order's Bill 2 is the merge's bill: Bill 2 Unit Prices must not price it (absent on an older server = false) */
     merged?: boolean
 }

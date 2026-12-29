@@ -5,6 +5,7 @@ import PageSpinner from "../../components/common/PageSpinner";
 import Input from "../../components/form/input/InputField";
 import Label from "../../components/form/Label";
 import Bill2Preview, { Thumb } from "../../components/jaonaichan/Bill2Preview";
+import Bill2Rewards from "../../components/jaonaichan/Bill2Rewards";
 import Bill2SplitDialog, { ReasonSelect } from "../../components/jaonaichan/Bill2SplitDialog";
 import Badge from "../../components/ui/badge/Badge";
 import Button from "../../components/ui/button/Button";
@@ -64,7 +65,7 @@ type Ask = { kind: "publish" } | { kind: "missing" } | { kind: "recall"; order?:
 
 export default function Bill2UnitPrices() {
   const [round, setRound] = useState("");   // "" = the newest round, the server picks it
-  const [tab, setTab] = useState<"now" | "carry">("now");
+  const [tab, setTab] = useState<"now" | "carry" | "rewards">("now");
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<{ kind: "custom" | "missing" | "short"; keys: string[] } | null>(null);   // the rows of that moment: one must not vanish while it is being filled in
   const [ask, setAsk] = useState<Ask | null>(null);
@@ -95,7 +96,7 @@ export default function Bill2UnitPrices() {
   const ready = !b.isLoading && !b.loadError && shown !== null;
   const nowRows = ready ? shown.rows : [], carryRows = ready ? shown.carryRows : [];
   const allRows = [...nowRows, ...carryRows];
-  const carry = tab === "carry", rows = carry ? carryRows : nowRows;
+  const carry = tab === "carry", rows = tab === "rewards" ? [] : carry ? carryRows : nowRows;
   const orders = ready ? shown.orders.filter(o => o.state !== "waiting") : [];   // held pieces that have not arrived have no bill
   const isCustom = (row: Bill2Row) => FIELDS.some(f => text(row, f) !== String(defaultOf(row, f)));
   const custom = rows.filter(isCustom).map(r => r.key);
@@ -116,6 +117,7 @@ export default function Bill2UnitPrices() {
   const recallable = orders.filter(o => o.canRecall);
   const billed = orders.filter(o => o.state !== "new" || !o.block);
   const pays = (list: Bill2Order[]) => list.filter(o => o.amount > 0), owed = (list: Bill2Order[]) => list.filter(o => o.amount < 0);
+  const belowZero = owed(due).filter(o => o.discount);
   const over = nowRows.filter(r => r.po.some(p => p.over > 0));
   const roundName = data?.rounds.find(r => r.id === data.round)?.name ?? "";
 
@@ -293,14 +295,14 @@ export default function Bill2UnitPrices() {
           ) : (
             <>
             <div role="tablist" aria-label="สินค้า" className={`${BORDER} flex gap-4 overflow-x-auto px-4 sm:gap-6 sm:px-6`}>
-              {([["now", "สินค้ารอบนี้", nowRows.length], ["carry", "ค้างจากรอบก่อน", carryRows.reduce((n, r) => n + count(r, "hold"), 0)]] as const).map(([key, label, n]) => (
+              {([["now", "สินค้ารอบนี้", nowRows.length], ["carry", "ค้างจากรอบก่อน", carryRows.reduce((n, r) => n + count(r, "hold"), 0)], ["rewards", "ของรางวัล / ส่วนลด", orders.reduce((n, o) => n + b.rewardsOf(o).length, 0)]] as const).map(([key, label, n]) => (
                 <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => { setTab(key); setSearch(""); setFilter(null); }}
                   className={`inline-flex min-h-11 items-center gap-2 whitespace-nowrap border-b-2 text-sm font-medium ${tab === key ? "border-brand-500 text-brand-500" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"}`}>
                   {label}{n > 0 && <Badge size="sm" color={key === "carry" ? "warning" : tab === key ? "primary" : "light"}>{n.toLocaleString()}</Badge>}
                 </button>
               ))}
             </div>
-            {!rows.length ? (carry ? (
+            {tab === "rewards" ? <Bill2Rewards orders={orders} rewardsOf={b.rewardsOf} onChange={b.reward} /> : !rows.length ? (carry ? (
             <p className="px-4 py-12 text-center text-sm text-gray-500 dark:text-gray-400 sm:px-6">ไม่มีของค้างจากรอบก่อน</p>
           ) : (
             <div className="px-4 py-12 text-center sm:px-6">
@@ -440,6 +442,12 @@ export default function Bill2UnitPrices() {
             <div className="rounded-lg bg-warning-50 p-3 text-warning-700 dark:bg-warning-500/10 dark:text-orange-400">
               <p className="font-semibold">{over.length} สินค้าตั้งส่งหรือค้างไว้เกินจำนวนที่ Purchase Order สั่งได้</p>
               {over.map(r => <p key={r.key} className="break-words">{r.sku || r.name} · {baht(r.price)} (เกิน {r.po.reduce((n, p) => n + p.over, 0)} ชิ้น)</p>)}
+            </div>
+          )}
+          {belowZero.length > 0 && (
+            <div className="rounded-lg bg-error-50 p-3 text-error-700 dark:bg-error-500/10 dark:text-error-400">
+              <p className="font-semibold">ส่วนลดมากกว่ายอดบิล {belowZero.length} ออเดอร์ ร้านต้องคืนเงินให้ลูกค้า</p>
+              {belowZero.map(o => <p key={o.id} className="break-words">{o.memberNo || "—"} · {o.name} · {o.no} · ส่วนลด {baht(o.discount ?? 0)} ต้องคืน {baht(-o.amount)}</p>)}
             </div>
           )}
         </Dialog>
