@@ -171,8 +171,8 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
     const extra = l.extraItems + l.extraShipping;
     return { id: l.item_id, name: l.name, from: `ของค้างจากรอบ ${l.from} · ${l.no}`, qty: l.ship + l.hold + l.refund, line: l, extra, cs: l.china, fee: l.import, total: extra + l.china + l.import };
   }));
-  const extras = rows.reduce((n, r) => n + r.extra, 0), refund = bill2.refund ?? 0;
-  const hasData = rows.some(r => r.total > 0 || r.line.ship < r.qty) || (bill2.local_shipping ?? 0) > 0;
+  const extras = rows.reduce((n, r) => n + r.extra, 0), refund = bill2.refund ?? 0, rewards = bill2.rewards ?? [];
+  const hasData = rows.some(r => r.total > 0 || r.line.ship < r.qty) || (bill2.local_shipping ?? 0) > 0 || rewards.length > 0;
 
   if (!hasData) {
     return <p className="text-sm text-gray-400 dark:text-gray-500">No Bill 2 data yet.</p>;
@@ -227,6 +227,12 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
                 <td className="whitespace-nowrap px-3 py-3 text-right text-theme-sm font-medium text-error-600">{baht(-refund)}</td>
               </tr>
             )}
+            {rewards.map((r, i) => (
+              <tr key={i}>
+                <td colSpan={6} className="break-words px-3 py-3 text-theme-sm text-gray-500 dark:text-gray-400">{r.type === "freeShipping" ? "🟣 ฟรีค่าส่งไทย" : `🏷️ ส่วนลด${r.reason && ` · ${r.reason}`}`}</td>
+                <td className="whitespace-nowrap px-3 py-3 text-right text-theme-sm font-medium text-gray-800 dark:text-white/90">{r.type === "freeShipping" ? "ฟรี" : baht(-r.amount)}</td>
+              </tr>
+            ))}
             <tr className="border-t border-gray-100 dark:border-white/[0.05] bg-gray-50 dark:bg-white/[0.02]">
               <td colSpan={2} className="px-3 py-3 text-theme-xs font-medium text-gray-500 dark:text-gray-400">Total</td>
               <td className="px-3 py-3 text-right text-theme-sm text-gray-500 dark:text-gray-400">

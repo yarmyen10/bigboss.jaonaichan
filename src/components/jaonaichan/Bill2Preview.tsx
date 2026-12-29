@@ -32,10 +32,11 @@ const billId = (o: Bill2Order) => (o.extra === null ? `${o.id}` : `${o.id}/${o.e
 // the columns and rows of the customer's page (theme thank-you.php), in its order and with its words
 const COLUMNS: [keyof Bill2Line & ("goods" | "extraItems" | "extraShipping" | "china" | "import"), string][] = [["goods", "ราคาสินค้า"], ["extraItems", "Extra Items"], ["extraShipping", "Extra Shipping Fee"], ["china", "ค่าส่งจีน"], ["import", "ค่านำเข้า"]];
 const has = (o: Bill2Order, part: Bill2Part) => o.lines.some(l => l[part] > 0);
+const isFree = (o: Bill2Order) => !!o.rewards?.some(r => r.type === "freeShipping");
 const summary = (o: Bill2Order): [string, number][] => ([
   ["ราคาสินค้า", o.goods], ["Extra Items", o.extraItems], ["Extra Shipping", o.extraShipping], ["รวมค่าส่งจีน", o.china], ["รวมค่านำเข้า", o.import], ["ค่าส่งไทย", o.localShipping],
-] as [string, number][]).filter(([label, n]) => (o.extra === null ? n > 0 || (label === "ค่าส่งไทย" && !o.lines.some(l => l.ship && !l.from)) : n > 0 && label !== "ราคาสินค้า"))   // an extra bill has neither: goods were paid with Bill 1, the parcel with Bill 2
-  .concat(o.refundAmount ? [["คืนเงินค่าสินค้า", -o.refundAmount]] : [], o.adjustment ? [[`ปรับยอด · ${o.adjustmentReason}`, o.adjustment]] : []);
+] as [string, number][]).filter(([label, n]) => (o.extra === null ? n > 0 || (label === "ค่าส่งไทย" && (isFree(o) || !o.lines.some(l => l.ship && !l.from))) : n > 0 && label !== "ราคาสินค้า"))   // an extra bill has neither: goods were paid with Bill 1, the parcel with Bill 2
+  .concat(o.refundAmount ? [["คืนเงินค่าสินค้า", -o.refundAmount]] : [], (o.rewards ?? []).filter(r => r.type === "discount").map((r): [string, number] => [`🏷️ ส่วนลด${r.reason && ` · ${r.reason}`}`, -r.amount]), o.adjustment ? [[`ปรับยอด · ${o.adjustmentReason}`, o.adjustment]] : []);
 
 /** One line of the bill per part, as the customer's page shows them: what ships carries the fees. */
 const partsOf = (l: Bill2Line) => (["ship", "hold", "refund"] as const).filter(part => l[part] > 0).map(part => ({ part, qty: l[part], goods: Math.round(l.goods * l[part] / l.qty * 100) / 100 }));
@@ -43,7 +44,7 @@ const PART: Record<"hold" | "refund", { tag: (l: Bill2Line) => string; note: (l:
   hold: { tag: () => "🟠 ค้างจัดส่ง · ติดด่าน", note: () => "ยังไม่เก็บค่าส่งและค่านำเข้า", tint: "bg-warning-50 dark:bg-warning-500/10", text: "text-warning-700 dark:text-orange-400" },
   refund: { tag: l => `🔴 ${BILL2_REASONS[l.reason || "out"]} · คืนเงิน`, note: l => `คืนเงิน ${baht(-l.refundAmount)}`, tint: "bg-error-50 dark:bg-error-500/10", text: "text-error-700 dark:text-error-400" },
 };
-const marks = (o: Bill2Order) => `${has(o, "hold") ? "🟠" : ""}${has(o, "refund") ? "🔴" : ""}`;
+const marks = (o: Bill2Order) => `${has(o, "hold") ? "🟠" : ""}${has(o, "refund") ? "🔴" : ""}${isFree(o) ? "🟣" : ""}`;
 const Amount = ({ n }: { n: number }) => <span className={`shrink-0 tabular-nums ${n < 0 ? "text-error-600" : ""}`}>{n < 0 ? `คืน ${baht(-n)}` : baht(n)}</span>;
 
 function note(o: Bill2Order): string {
@@ -51,6 +52,13 @@ function note(o: Bill2Order): string {
   if (o.state === "published") return "ลูกค้าเห็นบิลนี้แล้ว";
   return o.customerAmount === null ? "ตามที่กรอกอยู่ ลูกค้ายังไม่เห็น" : `ตามที่กรอกอยู่ ลูกค้ายังเห็นยอดเดิม ${baht(o.customerAmount)}`;
 }
+
+const FreeShipping = () => (
+  <div className="flex min-h-12 flex-col justify-center">
+    <p className="text-theme-xs font-semibold text-theme-purple-700 dark:text-theme-purple-500">🟣 ผู้โชคดีสุ่มรางวัล</p>
+    <p className="font-medium text-gray-800 dark:text-white/90">ฟรีค่าส่งไทย</p>
+  </div>
+);
 
 const TH = "whitespace-nowrap px-2 py-2 text-end text-theme-xs font-medium text-gray-500 dark:text-gray-400";
 const LINE = "border-b border-gray-100 dark:border-white/[0.05]";
@@ -133,6 +141,14 @@ export default function Bill2Preview({ title, orders, incomplete, onRecall, onCl
                           : <td colSpan={4} className={`px-2 py-2 text-end font-medium tabular-nums ${PART[part].text}`}>{PART[part].note(l)}</td>}
                       </tr>
                     )))}
+                    {isFree(o) && (
+                      <tr className={`${LINE} bg-theme-purple-50 dark:bg-theme-purple-500/10`}>
+                        <td className="py-2 pl-3"><FreeShipping /></td>
+                        <td className="px-2 py-2 text-end tabular-nums">×1</td>
+                        <td className="px-2 py-2 text-end">–</td>
+                        <td colSpan={4} className="px-2 py-2 text-end font-medium text-theme-purple-700 dark:text-theme-purple-500">ฟรี</td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               ) : (
@@ -148,10 +164,11 @@ export default function Bill2Preview({ title, orders, incomplete, onRecall, onCl
                       {part !== "ship" && <p className={`text-end font-medium tabular-nums ${PART[part].text}`}>{PART[part].note(l)}</p>}
                     </li>
                   )))}
+                  {isFree(o) && <li className={`${LINE} flex items-center justify-between gap-3 bg-theme-purple-50 p-3 text-theme-sm dark:bg-theme-purple-500/10`}><FreeShipping /><span className="font-medium text-theme-purple-700 dark:text-theme-purple-500">ฟรี</span></li>}
                 </ul>
               )}
               <dl aria-label="สรุปยอด" className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
-                {summary(o).map(([label, n]) => <div key={label} className="flex justify-between gap-3"><dt className="min-w-0 break-words">{label}</dt><dd className="tabular-nums">{label === "ค่าส่งไทย" && !n ? "ไม่เก็บ" : baht(n)}</dd></div>)}
+                {summary(o).map(([label, n], i) => <div key={i} className="flex justify-between gap-3"><dt className="min-w-0 break-words">{label}</dt><dd className="shrink-0 tabular-nums">{label === "ค่าส่งไทย" && !n ? (isFree(o) ? "ส่งฟรี" : "ไม่เก็บ") : baht(n)}</dd></div>)}
                 <div className="flex justify-between gap-3 rounded-lg bg-gray-50 p-3 text-base font-semibold text-gray-800 dark:bg-white/[0.05] dark:text-white/90"><dt>{o.amount < 0 ? "ยอดที่ร้านต้องคืนให้ลูกค้า" : o.amount ? "รวมทั้งหมด" : "รวมทั้งหมด · ไม่ต้องชำระ"}</dt><dd className={`tabular-nums ${o.amount < 0 ? "text-error-600" : ""}`}>{baht(Math.abs(o.amount))}</dd></div>
               </dl>
             </ModalBody>
