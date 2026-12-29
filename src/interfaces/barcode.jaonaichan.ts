@@ -9,8 +9,18 @@ export interface BarcodeOrderItem {
     image?: string | null;
 }
 
+/** Goes in the parcel and has no barcode: the packer ticks it. The key changes with the gift. */
+export interface BarcodeGift {
+    key: string;
+    name: string;
+    qty: number;
+    packed: boolean;
+}
+
 export interface GetOrderItemsResponse {
     items: BarcodeOrderItem[];
+    /** absent on an older server */
+    gifts?: BarcodeGift[];
 }
 
 export interface ValidateBarcodeResponse {
