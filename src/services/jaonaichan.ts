@@ -690,7 +690,7 @@ export async function sendBill2(action: Bill2Action, body: Bill2Request): Promis
     return apiRequest(`/jaonaichan/v1/bill2/${action}`, { method: 'POST', body: JSON.stringify(body) });
 }
 
-/** Refunds pieces of a bill that is paid, at once: all lines or none. */
+/** Refunds or holds back pieces of a bill that is paid, at once: all lines or none. */
 export async function postAfterRefund(orderId: number, lines: Bill2AfterLines): Promise<{ success: boolean; code?: string; message?: string }> {
     return apiRequest(`/jaonaichan/v1/orders/${orderId}/after-refund`, { method: 'POST', body: JSON.stringify({ lines }) });
 }

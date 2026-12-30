@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Bill2Action, Bill2AfterLines, Bill2Cells, Bill2Field, Bill2Line, Bill2Order, Bill2Refusal, Bill2Request, Bill2Result, Bill2Reward, Bill2Row, Bill2Split, Bill2State } from "../../interfaces/bill2.jaonaichan";
+import { feesPaid, type Bill2Action, type Bill2AfterLines, type Bill2Cells, type Bill2Field, type Bill2Line, type Bill2Order, type Bill2Refusal, type Bill2Request, type Bill2Result, type Bill2Reward, type Bill2Row, type Bill2Split, type Bill2State } from "../../interfaces/bill2.jaonaichan";
 import { getBill2Round, postAfterRefund, sendBill2 } from "../../services/jaonaichan";
 
 export const REQUIRED: Bill2Field[] = ["china", "import"];
@@ -15,7 +15,7 @@ type Edits = Record<string, string>;
 type Lines = Record<string, Bill2Split | null>;
 type Rewards = Record<number, Bill2Reward[]>;
 
-/** A customer's line of a row, as it is split now, with what was refunded after it was paid, on the bill `order`; no / paidAt = of the order it was bought in, byHand = the admin set it, saved or not. */
+/** A customer's line of a row, as it is split now, with what was refunded or held back after it was paid, on the bill `order`; no / paidAt = of the order it was bought in, byHand = the admin set it, saved or not. */
 export type RowLine = Bill2Line & { order: Bill2Order; no: string; paidAt: string; locked: boolean; byHand: boolean };
 
 /**
@@ -82,13 +82,14 @@ export function useBill2Round(round: string) {
     const list = rowLines.get(line.key) ?? [];
     if (!list.length) rowLines.set(line.key, list);
     const locked = order.locked || !!line.locked, set = locked ? undefined : lines[line.itemId];   // of held pieces one part can be on a paid bill, the rest still open
-    const after = line.after?.refund ? { ship: line.ship - line.after.refund, refund: line.refund + line.after.refund, reason: line.after.reason } : undefined;
+    const { refund = 0, hold = 0 } = line.after ?? {};
+    const after = refund + hold ? { ship: line.ship - refund - hold, hold: line.hold + hold, refund: line.refund + refund, reason: refund ? line.after!.reason : line.reason } : undefined;
     list.push({ ...line, ...set, ...after, order, no: line.no ?? order.no, paidAt: line.paidAt ?? order.paidAt, locked, byHand: !locked && (set === undefined ? line.edited || line.stale : set !== null) });
   }
   // who keeps a piece longest comes first, as the server gives them out: a bill the customer has seen, then the time Bill 1 was paid
   for (const list of rowLines.values()) list.sort((a, b) => Number(a.order.state === "new") - Number(b.order.state === "new") || a.paidAt.localeCompare(b.paidAt) || a.order.id - b.order.id);
   const linesOf = (row: Bill2Row) => rowLines.get(row.key) ?? [];
-  const ships = (row: Bill2Row) => linesOf(row).some(l => l.ship > 0);
+  const ships = (row: Bill2Row) => linesOf(row).some(l => l.ship > feesPaid(l, "ship"));   // something to pay fees on
   const split = (values: [itemId: number, value: Bill2Split][]) => setLines(old => ({ ...old, ...Object.fromEntries(values) }));
   /** Takes what was set by hand off these rows, so the Purchase Order decides again; what was never saved is just forgotten. */
   const unsplit = (rows: Bill2Row[]) => {
@@ -167,7 +168,7 @@ export function useBill2Round(round: string) {
     return res;
   };
 
-  /** Refunds pieces of paid bills, order by order and at once; what is typed stays. Says what went wrong, "" = nothing. */
+  /** Refunds or holds back pieces of paid bills, order by order and at once; what is typed stays. Says what went wrong, "" = nothing. */
   const refund = async (changes: { order: Bill2Order; lines: Bill2AfterLines }[]): Promise<string> => {
     if (data?.round == null) return FAILED.message;
     setIsSaving(true);

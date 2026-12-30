@@ -12,6 +12,10 @@ export type Bill2Part = "ship" | "hold" | "refund";
 export const BILL2_REASONS = { out: "สินค้าหมด", damaged: "สินค้าเสียหาย", short: "ร้านส่งไม่ครบ" };
 export type Bill2Reason = keyof typeof BILL2_REASONS;
 
+/** Pieces of a part whose fees the customer paid in the round he bought them in (held back since): they go first, into what ships, then what is refunded (theme Bill2_Carry::fees_paid) */
+export const feesPaid = (line: Record<Bill2Part, number> & { paid?: number }, part: Bill2Part) =>
+  Math.max(0, Math.min(line[part], (line.paid ?? 0) - { ship: 0, refund: line.ship, hold: line.ship + line.refund }[part]));
+
 /** One order item split by hand. reason "" = nothing is refunded */
 export interface Bill2Split extends Record<Bill2Part, number> {
   reason: Bill2Reason | "";
@@ -57,7 +61,7 @@ export interface Bill2Row extends Bill2Cells, Record<Bill2Part, number> {
   from?: string[];
 }
 
-/** Line totals (per piece × ship); goods = what Bill 1 took for the line, all pieces. */
+/** Line totals (per piece × ship, less the pieces of feesPaid); goods = what Bill 1 took for the line, all pieces. */
 export interface Bill2Line extends Record<Bill2Field, number>, Bill2Split {
   itemId: number;
   /** the row it is entered in, null = a product of no row */
@@ -80,12 +84,16 @@ export interface Bill2Line extends Record<Bill2Field, number>, Bill2Split {
   paidAt?: string;
   /** nothing here changes this line any more */
   locked?: boolean;
-  /** pieces refunded after the bill was paid, in none of the numbers above: each = baht back per piece, max = the most that can be refunded in all. null = none and none possible, absent on an older server */
-  after?: { refund: number; reason: Bill2Reason | ""; each: number; max: number } | null;
+  /** only with from: pieces that were held back after their bill was paid, see feesPaid. Absent = none */
+  paid?: number;
+  /** only with paid, while the line can change: baht back for one of them, price and fees */
+  each?: number;
+  /** pieces refunded or held back after the bill was paid, in none of the numbers above: each = baht back per refunded piece, max = the most that can be refunded and held in all, together. null = none and none possible, absent on an older server */
+  after?: { refund: number; hold: number; reason: Bill2Reason | ""; each: number; max: number } | null;
 }
 
-/** POST /orders/{id}/after-refund, by order item: refund = pieces in all (0 = undo), seen = what the page showed; the server refuses when it is not that any more */
-export type Bill2AfterLines = Record<number, { refund: number; seen: number; reason: Bill2Reason | "" }>;
+/** POST /orders/{id}/after-refund, by order item: refund / hold = pieces in all (0 = undo), seen / seenHold = what the page showed; the server refuses when it is not that any more */
+export type Bill2AfterLines = Record<number, { refund: number; seen: number; hold: number; seenHold: number; reason: Bill2Reason | "" }>;
 
 export interface Bill2Order extends Record<Bill2Field, number> {
   /** with `extra` it names the bill: one order can have several */
@@ -109,7 +117,7 @@ export interface Bill2Order extends Record<Bill2Field, number> {
   /** below 0 = the shop owes it to the customer */
   amount: number;
   refundAmount: number;
-  /** its pieces can still be refunded although it is paid, or a refund undone: not sent yet */
+  /** its pieces can still be refunded or held back although it is paid, or that undone: not sent yet */
   canRefund?: boolean;
   /** what the shop owes for pieces refunded after it was paid, not in amount */
   afterAmount?: number;

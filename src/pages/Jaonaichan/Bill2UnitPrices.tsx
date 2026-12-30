@@ -172,7 +172,7 @@ export default function Bill2UnitPrices() {
   };
   const refund: Parameters<typeof Bill2SplitDialog>[0]["onRefund"] = async (changes, done) => {
     const wrong = await b.refund(changes);
-    if (wrong) setError({ message: `คืนเงินไม่สำเร็จบางรายการ กรุณาตรวจอีกครั้ง · ${wrong}` }); else setToast(`บันทึกแล้ว: ${done}`);
+    if (wrong) setError({ message: `บันทึกไม่สำเร็จบางรายการ กรุณาตรวจอีกครั้ง · ${wrong}` }); else setToast(`บันทึกแล้ว: ${done}`);
   };
   const changeRound = (to: string) => { setAsk(null); setRound(to); setSearch(""); setFilter(null); };
 
