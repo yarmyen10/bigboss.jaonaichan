@@ -55,12 +55,12 @@ export interface Bill {
     published_at?: string
     /** bill 2, by order item: pieces shipped / held / refunded (price = per refunded piece) */
     lines?: Record<number, { ship: number; hold: number; refund: number; reason: string; price: number }>
-    /** bill 2: pieces an earlier round ("25") held back, bought in order `no`. Line totals; in amount, china_shipping, import_fee and refund, not in the maps by item. */
-    carry?: { item_id: number; no: string; from: string; name: string; ship: number; hold: number; refund: number; reason: string; price: number; china: number; import: number; extraItems: number; extraShipping: number }[]
+    /** bill 2: pieces an earlier round ("25") held back (paid: see feesPaid), bought in order `no`. Line totals; in amount, china_shipping, import_fee and refund, not in the maps by item. */
+    carry?: { item_id: number; no: string; from: string; name: string; ship: number; hold: number; refund: number; reason: string; price: number; china: number; import: number; extraItems: number; extraShipping: number; paid?: number }[]
     /** bill 2: money for the refunded pieces, already taken off amount */
     refund?: number
-    /** bill 2: pieces refunded after it was paid, by order item, and what the shop owes for them; in no other number (absent on an older server) */
-    after?: { amount: number; lines: Record<number, { refund: number; reason: string; each: number }> }
+    /** bill 2: pieces refunded or held back after it was paid, by order item, and what the shop owes for the refunded ones; in no other number (absent on an older server) */
+    after?: { amount: number; lines: Record<number, { refund: number; hold?: number; reason: string; each: number }> }
     /** bill 2: discounts, already taken off amount, and free Thai shipping (absent on an older server) */
     rewards?: Bill2Reward[]
     /** bill 2: the gifts of rewards and those of earlier orders that go with it (absent on an older server) */
@@ -179,7 +179,7 @@ export interface Order {
     /** paid extra Thai bill (pieces an earlier round held back): pack = pieces to scan, track = scanned, no tracking number yet. The order keeps its status. */
     extra_pack?: 'pack' | 'track' | null
     extra_pack_since?: string | null
-    /** every piece was refunded after bill 2 was paid: not in the pack queue, whatever the status */
+    /** every piece was refunded or held back after bill 2 was paid: not in the pack queue, whatever the status */
     nothing_to_ship?: boolean
 }
 

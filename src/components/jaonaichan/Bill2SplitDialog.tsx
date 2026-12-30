@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { RowLine } from "../../hooks/jaonaichan/useBill2Round";
 import { useMinWidth } from "../../hooks/useMinWidth";
-import { BILL2_REASONS, type Bill2AfterLines, type Bill2Order, type Bill2Reason, type Bill2Row, type Bill2Split } from "../../interfaces/bill2.jaonaichan";
+import { BILL2_REASONS, feesPaid, type Bill2AfterLines, type Bill2Order, type Bill2Reason, type Bill2Row, type Bill2Split } from "../../interfaces/bill2.jaonaichan";
 import { baht } from "../../utils/baht";
 import Input from "../form/input/InputField";
 import Label from "../form/Label";
@@ -28,15 +28,15 @@ export function ReasonSelect({ value, label, className = "", onChange }: { value
 interface Draft { hold: string; refund: string; reason: Bill2Reason }
 const count = (text: string) => (/^\d{1,6}$/.test(text) ? Number(text) : text === "" ? 0 : NaN);
 const shipped = (line: RowLine, d: Draft) => line.qty - count(d.hold) - count(d.refund);
-/** Its bill is paid, but pieces that are not packed yet can be refunded. */
+/** Its bill is paid, but pieces that are not packed yet can be refunded or held back. */
 const isPaid = (line: RowLine) => !!line.order.canRefund && !!line.after;
-/** Of the pieces in คืนเงิน, those refunded after the bill was paid; the others are on the bill. */
-const afterOf = (line: RowLine, d: Draft) => count(d.refund) - (line.refund - line.after!.refund);
+/** Of the pieces in ค้าง / คืนเงิน, those held or refunded after the bill was paid; the others are on the bill. */
+const afterOf = (line: RowLine, d: Draft, part: "hold" | "refund") => count(d[part]) - (line[part] - line.after![part]);
 const optionOf = (line: RowLine) => (line.option === "-" ? "" : line.option);
 
 /**
  * Who of one row gets the pieces. `lines` = who keeps one longest first. Bills that were paid, sent a slip or are being packed are shown and stay as they are;
- * of a paid one the pieces that are not packed yet can be refunded: onRefund, at once and not with the draft, so it is asked first.
+ * of a paid one the pieces that are not packed yet can be refunded or held back: onRefund, at once and not with the draft, so it is asked first.
  * Saving fixes the whole row by hand: from then on the Purchase Order does not move it.
  */
 export default function Bill2SplitDialog({ row, lines, onSave, onRefund, onClose }: { row: Bill2Row; lines: RowLine[]; onSave: (split: [number, Bill2Split][]) => void; onRefund: (changes: { order: Bill2Order; lines: Bill2AfterLines }[], done: string) => void; onClose: () => void }) {
@@ -66,15 +66,24 @@ export default function Bill2SplitDialog({ row, lines, onSave, onRefund, onClose
     setError("");
     setDraft(next);
   };
-  const bad = (l: RowLine) => !(isPaid(l) ? afterOf(l, draft[l.itemId]) >= 0 && afterOf(l, draft[l.itemId]) <= l.after!.max : shipped(l, draft[l.itemId]) >= 0);
-  const changed = paid.map(l => ({ l, n: afterOf(l, draft[l.itemId]), was: l.after!.refund, reason: draft[l.itemId].reason })).filter(c => c.n !== c.was || (c.n > 0 && c.reason !== c.l.after!.reason));
-  const more = changed.filter(c => c.n > c.was), less = changed.filter(c => c.n < c.was);
-  const value = (list: typeof changed) => baht(list.reduce((n, c) => n + Math.abs(c.n - c.was) * c.l.after!.each, 0));
-  const title = more.length ? `คืนเงินหลังจ่ายบิลไทย ${value(more)}` : less.length ? `ยกเลิกการคืนเงิน ${value(less)}` : "เปลี่ยนเหตุผลคืนเงิน";
-  const who = (list: typeof changed) => list.map(c => `Member ${c.l.order.memberNo || "—"} (${c.l.no}) ${Math.abs(c.n - c.was)} ชิ้น`).join(", ");
+  const bad = (l: RowLine) => {
+    const d = draft[l.itemId];
+    if (!isPaid(l)) return !(shipped(l, d) >= 0);
+    const hold = afterOf(l, d, "hold"), refund = afterOf(l, d, "refund");
+    return !(hold >= 0 && refund >= 0 && hold + refund <= l.after!.max);
+  };
+  const changed = paid.map(l => {
+    const d = draft[l.itemId], hold = afterOf(l, d, "hold"), refund = afterOf(l, d, "refund");
+    return { l, hold, refund, reason: refund ? d.reason : "" as const, by: { hold: hold - l.after!.hold, refund: refund - l.after!.refund } };
+  }).filter(c => c.by.hold || c.by.refund || c.reason !== (c.refund ? c.l.after!.reason : ""));
+  const asked = ([["refund", 1, "คืนเงิน"], ["refund", -1, "ยกเลิกการคืนเงิน"], ["hold", 1, "ค้างส่ง"], ["hold", -1, "ยกเลิกค้างส่ง"]] as const).map(([part, sign, label]) => {
+    const list = changed.filter(c => c.by[part] * sign > 0), sum = (of: (c: typeof changed[number]) => number) => list.reduce((n, c) => n + Math.abs(c.by[part]) * of(c), 0);
+    return { label, late: sign > 0 ? "หลังจ่ายบิลไทย" : "", list, part, value: part === "refund" ? baht(sum(c => c.l.after!.each)) : `${sum(() => 1)} ชิ้น` };
+  }).filter(a => a.list.length);
+  const title = asked.map(a => `${a.label}${a.late} ${a.value}`).join(" · ") || "เปลี่ยนเหตุผลคืนเงิน";
   const save = () => {
     if (open.some(bad)) return setError("มากกว่าจำนวนที่สั่ง");
-    if (paid.some(bad)) return setError("คนที่จ่ายบิลไทยแล้ว คืนเงินได้เฉพาะชิ้นที่ยังไม่แพ็ค");
+    if (paid.some(bad)) return setError("คนที่จ่ายบิลไทยแล้ว คืนเงินหรือค้างได้เฉพาะชิ้นที่ยังไม่แพ็ค");
     if (changed.length) setAsking(true); else finish();
   };
   const finish = () => {
@@ -86,13 +95,22 @@ export default function Bill2SplitDialog({ row, lines, onSave, onRefund, onClose
     if (!same) onSave(split);
     onClose();
     const orders = [...new Set(changed.map(c => c.l.order))];
-    if (orders.length) onRefund(orders.map(order => ({ order, lines: Object.fromEntries(changed.filter(c => c.l.order === order).map(c => [c.l.itemId, { refund: c.n, seen: c.was, reason: c.reason }])) })), title);
+    if (orders.length) onRefund(orders.map(order => ({ order, lines: Object.fromEntries(changed.filter(c => c.l.order === order).map(c => [c.l.itemId, { refund: c.refund, seen: c.l.after!.refund, hold: c.hold, seenHold: c.l.after!.hold, reason: c.reason }])) })), title);
   };
-  const refunded = lines.reduce((n, l) => n + (l.locked ? l.refund - (l.after?.refund ?? 0) : count(draft[l.itemId].refund) || 0), 0);
-  const owed = lines.reduce((n, l) => n + (l.after ? (isPaid(l) ? Math.max(0, afterOf(l, draft[l.itemId])) || 0 : l.after.refund) * l.after.each : 0), 0);
+  /** How many pieces of a line give back the price, and what goes back for those whose fees are paid: refunded here after the bill was paid, or held back from such a bill of an earlier round. */
+  const backOf = (l: RowLine) => {
+    if (l.after) return { n: l.refund - l.after.refund, paid: (isPaid(l) ? Math.max(0, afterOf(l, draft[l.itemId], "refund")) || 0 : l.after.refund) * l.after.each };
+    if (l.locked) {
+      const free = feesPaid(l, "refund"), n = l.refund - free;
+      return { n, paid: free && l.refundAmount - n * row.price };
+    }
+    const d = draft[l.itemId], refund = count(d.refund) || 0, free = feesPaid({ paid: l.paid, ship: shipped(l, d) || 0, hold: 0, refund }, "refund");
+    return { n: refund - free, paid: free * (l.each ?? 0) };
+  };
+  const refunded = lines.reduce((n, l) => n + backOf(l).n, 0), owed = lines.reduce((n, l) => n + backOf(l).paid, 0);
 
   const reason = (l: RowLine) => <ReasonSelect value={draft[l.itemId].reason} label={`เหตุผลคืนเงิน ${l.no}`} className="w-full" onChange={r => set(l, { reason: r })} />;
-  const cell = (l: RowLine, part: "hold" | "refund", label: string) => (l.locked && !(part === "refund" && isPaid(l)) ? <span className="tabular-nums">{l[part]}</span>
+  const cell = (l: RowLine, part: "hold" | "refund", label: string) => (l.locked && !isPaid(l) ? <span className="tabular-nums">{l[part]}</span>
     : <div className="ml-auto w-14 sm:w-16"><Input inputMode="numeric" aria-label={`${label} ${l.no}${optionOf(l) && ` ${optionOf(l)}`}`} className={CELL} value={draft[l.itemId][part]} error={bad(l)} onFocus={e => e.target.select()} onChange={e => set(l, { [part]: e.target.value.trim() })} /></div>);
 
   return (
@@ -137,7 +155,7 @@ export default function Bill2SplitDialog({ row, lines, onSave, onRefund, onClose
                 </tr>
               </thead>
               {lines.map(l => {
-                const d = draft[l.itemId], ship = l.locked && !isPaid(l) ? l.ship : shipped(l, d), pays = isPaid(l) ? afterOf(l, d) > 0 : !l.locked && count(d.refund) > 0;
+                const d = draft[l.itemId], ship = l.locked && !isPaid(l) ? l.ship : shipped(l, d), pays = isPaid(l) ? afterOf(l, d, "refund") > 0 : !l.locked && count(d.refund) > 0;
                 return (
                   <tbody key={`${l.itemId}/${l.order.id}/${l.order.extra}`} className="border-b border-gray-100 dark:border-white/[0.05]">
                     <tr>
@@ -145,6 +163,7 @@ export default function Bill2SplitDialog({ row, lines, onSave, onRefund, onClose
                         <p className="font-semibold text-gray-800 dark:text-white/90">{l.order.memberNo || "—"}</p>
                         <p className="break-words text-theme-xs text-gray-500 dark:text-gray-400">{[optionOf(l), l.no].filter(Boolean).join(" · ")}{l.no !== l.order.no && ` → บิล 2 ของ ${l.order.no}`}</p>
                         {l.stale && <p className="text-theme-xs text-error-600">จำนวนที่สั่งเปลี่ยนแล้ว กรุณาจัดใหม่</p>}
+                        {!!l.paid && <Badge size="sm" color="success">เก็บค่าส่งแล้ว{l.paid < l.qty && ` ×${l.paid}`}</Badge>}
                         {isPaid(l) ? <Badge size="sm" color="primary">{l.order.state === "packed" ? "เริ่มแพ็คแล้ว" : "จ่ายบิลไทยแล้ว"}</Badge> : l.locked && <p className="text-theme-xs text-gray-500 dark:text-gray-400">จ่ายแล้ว / ออกบิลแล้ว แก้ไม่ได้</p>}
                       </td>
                       {wide && <td className={`${TD} whitespace-nowrap text-theme-xs text-gray-500 dark:text-gray-400`}>{new Date(l.paidAt).toLocaleString("en-GB", { timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "")}</td>}
@@ -161,6 +180,7 @@ export default function Bill2SplitDialog({ row, lines, onSave, onRefund, onClose
             </table>
             <p className="flex justify-between gap-3"><span>คืนเงินตามราคาสินค้า</span><b className="tabular-nums">{baht(refunded * row.price)}</b></p>
             {(paid.length > 0 || owed > 0) && <p className="flex justify-between gap-3"><span>คืนเงินคนที่จ่ายบิลไทยแล้ว (ราคาสินค้า + ค่าส่ง + ค่านำเข้า)</span><b className="tabular-nums">{baht(owed)}</b></p>}
+            {(paid.length > 0 || lines.some(l => l.paid)) && <p className="text-theme-xs text-gray-500 dark:text-gray-400">คนที่จ่ายแล้วและของค้าง: ส่งรอบหน้า ไม่เก็บค่าส่งซ้ำ</p>}
           </ModalBody>
           <ModalFooter>
             {error && <p role="alert" className="w-full text-sm text-error-600 sm:mr-auto sm:w-auto">{error}</p>}
@@ -174,7 +194,7 @@ export default function Bill2SplitDialog({ row, lines, onSave, onRefund, onClose
       isOpen={asking}
       onClose={() => setAsking(false)}
       title={`${title}?`}
-      message={[more.length > 0 && `คืนเงิน ${value(more)}: ${who(more)}`, less.length > 0 && `ยกเลิกการคืนเงิน ${value(less)}: ${who(less)}`, "มีผลทันที ลูกค้าเห็นในบิล และชิ้นที่คืนเงินไม่ต้องแพ็ค ยอดบิลที่จ่ายแล้วไม่เปลี่ยน"].filter(Boolean).join(" · ")}
+      message={[...asked.map(a => `${a.label} ${a.value}: ${a.list.map(c => `Member ${c.l.order.memberNo || "—"} (${c.l.no}) ${Math.abs(c.by[a.part])} ชิ้น`).join(", ")}`), "มีผลทันที ลูกค้าเห็นในบิล และชิ้นที่คืนเงินหรือค้างไม่ต้องแพ็ค ยอดบิลที่จ่ายแล้วไม่เปลี่ยน"].join(" · ")}
       confirmLabel="ยืนยัน"
       cancelLabel="ยกเลิก"
       onConfirm={finish}

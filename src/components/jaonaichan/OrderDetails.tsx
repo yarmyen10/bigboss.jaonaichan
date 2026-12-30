@@ -170,7 +170,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
     return { id: item.item_id, name: item.name, from: "", qty: item.quantity, line, extra, cs, fee, total: extra + cs + fee };
   }).concat((bill2.carry ?? []).map(l => {   // held pieces of an earlier order: line totals, not in the maps
     const extra = l.extraItems + l.extraShipping;
-    return { id: l.item_id, name: l.name, from: `ของค้างจากรอบ ${l.from} · ${l.no}`, qty: l.ship + l.hold + l.refund, line: l, extra, cs: l.china, fee: l.import, total: extra + l.china + l.import };
+    return { id: l.item_id, name: l.name, from: `ของค้างจากรอบ ${l.from} · ${l.no}${l.paid ? ` · เก็บค่าส่งแล้ว${l.paid < l.ship + l.hold + l.refund ? ` ×${l.paid}` : ""}` : ""}`, qty: l.ship + l.hold + l.refund, line: l, extra, cs: l.china, fee: l.import, total: extra + l.china + l.import };
   }));
   const extras = rows.reduce((n, r) => n + r.extra, 0), refund = bill2.refund ?? 0, rewards = (bill2.rewards ?? []).filter(r => r.type !== "gift"), gifts = bill2.gifts ?? [];
   const hasData = rows.some(r => r.total > 0 || r.line.ship < r.qty) || (bill2.local_shipping ?? 0) > 0 || rewards.length > 0 || gifts.length > 0;
@@ -204,7 +204,8 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
                     {name}
                     {from && <span className="block text-theme-xs font-normal text-success-700 dark:text-success-400">{from}</span>}
                     {line.ship < qty && <span className="block text-theme-xs font-normal text-gray-500 dark:text-gray-400">{[`ส่ง ${line.ship}`, line.hold && `🟠 ค้าง ${line.hold}`, line.refund && `🔴 คืนเงิน ${line.refund}`].filter(Boolean).join(" · ")}</span>}
-                    {after?.[id] && <span className="block text-theme-xs font-normal text-error-600">🔴 คืนเงินหลังจ่าย {after[id].refund} ชิ้น {baht(after[id].each * after[id].refund)} · {BILL2_REASONS[after[id].reason as Bill2Reason]}</span>}
+                    {!!after?.[id]?.hold && <span className="block text-theme-xs font-normal text-warning-700 dark:text-orange-400">🟠 ค้างส่งหลังจ่าย {after[id].hold} ชิ้น</span>}
+                    {!!after?.[id]?.refund && <span className="block text-theme-xs font-normal text-error-600">🔴 คืนเงินหลังจ่าย {after[id].refund} ชิ้น {baht(after[id].each * after[id].refund)} · {BILL2_REASONS[after[id].reason as Bill2Reason]}</span>}
                   </td>
                   <td className="px-3 py-3 text-center text-theme-sm text-gray-500 dark:text-gray-400">{qty}</td>
                   <td className="px-3 py-3 text-right text-theme-sm text-gray-500 dark:text-gray-400">

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMinWidth } from "../../hooks/useMinWidth";
 import { ChevronDownIcon, SearchOneIcon } from "../../icons";
-import { BILL2_REASONS, type Bill2Line, type Bill2Order, type Bill2Part } from "../../interfaces/bill2.jaonaichan";
+import { BILL2_REASONS, feesPaid, type Bill2Line, type Bill2Order, type Bill2Part } from "../../interfaces/bill2.jaonaichan";
 import { baht } from "../../utils/baht";
 import Input from "../form/input/InputField";
 import Badge, { type BadgeColor } from "../ui/badge/Badge";
@@ -41,7 +41,7 @@ const summary = (o: Bill2Order): [string, number][] => ([
 /** One line of the bill per part, as the customer's page shows them: what ships carries the fees. */
 const partsOf = (l: Bill2Line) => (["ship", "hold", "refund"] as const).filter(part => l[part] > 0).map(part => ({ part, qty: l[part], goods: Math.round(l.goods * l[part] / l.qty * 100) / 100 }));
 const PART: Record<"hold" | "refund", { tag: (l: Bill2Line) => string; note: (l: Bill2Line) => string; tint: string; text: string }> = {
-  hold: { tag: () => "🟠 ค้างจัดส่ง · ติดด่าน", note: () => "ยังไม่เก็บค่าส่งและค่านำเข้า", tint: "bg-warning-50 dark:bg-warning-500/10", text: "text-warning-700 dark:text-orange-400" },
+  hold: { tag: () => "🟠 ค้างจัดส่ง · ติดด่าน", note: l => (feesPaid(l, "hold") === l.hold ? "ไม่เก็บค่าส่งซ้ำ" : "ยังไม่เก็บค่าส่งและค่านำเข้า"), tint: "bg-warning-50 dark:bg-warning-500/10", text: "text-warning-700 dark:text-orange-400" },
   refund: { tag: l => `🔴 ${BILL2_REASONS[l.reason || "out"]} · คืนเงิน`, note: l => `คืนเงิน ${baht(-l.refundAmount)}`, tint: "bg-error-50 dark:bg-error-500/10", text: "text-error-700 dark:text-error-400" },
 };
 /** What the customer won, a row each. */
@@ -49,7 +49,7 @@ const prizesOf = (o: Bill2Order) => [
   ...(o.gifts ?? []).map(g => ({ name: g.reason, qty: g.qty, from: g.from, note: g.later ? "ฟรี · ส่งพร้อมของรอบหน้า" : "ฟรี" })),
   ...(isFree(o) ? [{ name: "ฟรีค่าส่งไทย", qty: 1, from: "", note: "ฟรี" }] : []),
 ];
-const marks = (o: Bill2Order) => `${has(o, "hold") ? "🟠" : ""}${has(o, "refund") || o.afterAmount ? "🔴" : ""}${prizesOf(o).length ? "🟣" : ""}`;
+const marks = (o: Bill2Order) => `${has(o, "hold") || o.lines.some(l => l.after?.hold) ? "🟠" : ""}${has(o, "refund") || o.afterAmount ? "🔴" : ""}${prizesOf(o).length ? "🟣" : ""}`;
 const Amount = ({ n }: { n: number }) => <span className={`shrink-0 tabular-nums ${n < 0 ? "text-error-600" : ""}`}>{n < 0 ? `คืน ${baht(-n)}` : baht(n)}</span>;
 
 function note(o: Bill2Order): string {
@@ -68,15 +68,17 @@ const Prize = ({ name, from }: { name: string; from: string }) => (
 const TH = "whitespace-nowrap px-2 py-2 text-end text-theme-xs font-medium text-gray-500 dark:text-gray-400";
 const LINE = "border-b border-gray-100 dark:border-white/[0.05]";
 
-const Product = ({ line, part }: { line: Bill2Line; part: Bill2Part }) => (
+const Product = ({ line, part, free = feesPaid(line, part) }: { line: Bill2Line; part: Bill2Part; free?: number }) => (
   <div className="flex items-center gap-3">
     <Thumb src={line.image} />
     <div className="min-w-0">
       {part !== "ship" && <p className={`text-theme-xs font-semibold ${PART[part].text}`}>{PART[part].tag(line)}</p>}
       {part === "ship" && line.from && <p className="text-theme-xs font-semibold text-success-700 dark:text-success-400">🟢 จัดส่งเพิ่มเติม · จากรอบ {line.from}</p>}
+      {free > 0 && <p className="text-theme-xs font-semibold text-success-700 dark:text-success-400">เก็บค่าส่งแล้ว{free < line[part] && ` ×${free}`}</p>}
       <p className="break-words font-medium text-gray-800 dark:text-white/90">{line.name}</p>
       {line.option && line.option !== "-" && <p className="break-words text-theme-xs text-gray-500 dark:text-gray-400">{line.option}</p>}
       {line.from && <p className="text-theme-xs text-gray-500 dark:text-gray-400">จากคำสั่งซื้อ {line.no}</p>}
+      {part === "ship" && !!line.after?.hold && <p className={`text-theme-xs font-semibold ${PART.hold.text}`}>🟠 ค้างจัดส่ง ×{line.after.hold}</p>}
       {part === "ship" && !!line.after?.refund && <p className={`text-theme-xs font-semibold ${PART.refund.text}`}>🔴 คืนเงิน {baht(line.after.each * line.after.refund)} · {BILL2_REASONS[line.after.reason || "out"]} ×{line.after.refund}</p>}
     </div>
   </div>
