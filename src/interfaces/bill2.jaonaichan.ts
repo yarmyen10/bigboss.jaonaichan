@@ -80,7 +80,12 @@ export interface Bill2Line extends Record<Bill2Field, number>, Bill2Split {
   paidAt?: string;
   /** nothing here changes this line any more */
   locked?: boolean;
+  /** pieces refunded after the bill was paid, in none of the numbers above: each = baht back per piece, max = the most that can be refunded in all. null = none and none possible, absent on an older server */
+  after?: { refund: number; reason: Bill2Reason | ""; each: number; max: number } | null;
 }
+
+/** POST /orders/{id}/after-refund, by order item: refund = pieces in all (0 = undo), seen = what the page showed; the server refuses when it is not that any more */
+export type Bill2AfterLines = Record<number, { refund: number; seen: number; reason: Bill2Reason | "" }>;
 
 export interface Bill2Order extends Record<Bill2Field, number> {
   /** with `extra` it names the bill: one order can have several */
@@ -104,6 +109,10 @@ export interface Bill2Order extends Record<Bill2Field, number> {
   /** below 0 = the shop owes it to the customer */
   amount: number;
   refundAmount: number;
+  /** its pieces can still be refunded although it is paid, or a refund undone: not sent yet */
+  canRefund?: boolean;
+  /** what the shop owes for pieces refunded after it was paid, not in amount */
+  afterAmount?: number;
   /** what the customer sees now, null = nothing */
   customerAmount: number | null;
   lines: Bill2Line[];

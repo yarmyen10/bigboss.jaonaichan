@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Bill2Action, Bill2Cells, Bill2Field, Bill2Line, Bill2Order, Bill2Refusal, Bill2Request, Bill2Result, Bill2Reward, Bill2Row, Bill2Split, Bill2State } from "../../interfaces/bill2.jaonaichan";
-import { getBill2Round, sendBill2 } from "../../services/jaonaichan";
+import type { Bill2Action, Bill2AfterLines, Bill2Cells, Bill2Field, Bill2Line, Bill2Order, Bill2Refusal, Bill2Request, Bill2Result, Bill2Reward, Bill2Row, Bill2Split, Bill2State } from "../../interfaces/bill2.jaonaichan";
+import { getBill2Round, postAfterRefund, sendBill2 } from "../../services/jaonaichan";
 
 export const REQUIRED: Bill2Field[] = ["china", "import"];
 export const FIELDS: Bill2Field[] = [...REQUIRED, "extraItems", "extraShipping"];
@@ -15,7 +15,7 @@ type Edits = Record<string, string>;
 type Lines = Record<string, Bill2Split | null>;
 type Rewards = Record<number, Bill2Reward[]>;
 
-/** A customer's line of a row, as it is split now, on the bill `order`; no / paidAt = of the order it was bought in, byHand = the admin set it, saved or not. */
+/** A customer's line of a row, as it is split now, with what was refunded after it was paid, on the bill `order`; no / paidAt = of the order it was bought in, byHand = the admin set it, saved or not. */
 export type RowLine = Bill2Line & { order: Bill2Order; no: string; paidAt: string; locked: boolean; byHand: boolean };
 
 /**
@@ -82,7 +82,8 @@ export function useBill2Round(round: string) {
     const list = rowLines.get(line.key) ?? [];
     if (!list.length) rowLines.set(line.key, list);
     const locked = order.locked || !!line.locked, set = locked ? undefined : lines[line.itemId];   // of held pieces one part can be on a paid bill, the rest still open
-    list.push({ ...line, ...set, order, no: line.no ?? order.no, paidAt: line.paidAt ?? order.paidAt, locked, byHand: !locked && (set === undefined ? line.edited || line.stale : set !== null) });
+    const after = line.after?.refund ? { ship: line.ship - line.after.refund, refund: line.refund + line.after.refund, reason: line.after.reason } : undefined;
+    list.push({ ...line, ...set, ...after, order, no: line.no ?? order.no, paidAt: line.paidAt ?? order.paidAt, locked, byHand: !locked && (set === undefined ? line.edited || line.stale : set !== null) });
   }
   // who keeps a piece longest comes first, as the server gives them out: a bill the customer has seen, then the time Bill 1 was paid
   for (const list of rowLines.values()) list.sort((a, b) => Number(a.order.state === "new") - Number(b.order.state === "new") || a.paidAt.localeCompare(b.paidAt) || a.order.id - b.order.id);
@@ -166,11 +167,31 @@ export function useBill2Round(round: string) {
     return res;
   };
 
+  /** Refunds pieces of paid bills, order by order and at once; what is typed stays. Says what went wrong, "" = nothing. */
+  const refund = async (changes: { order: Bill2Order; lines: Bill2AfterLines }[]): Promise<string> => {
+    if (data?.round == null) return FAILED.message;
+    setIsSaving(true);
+    const n = ++latest.current;
+    const wrong: string[] = [];
+    for (const { order, lines } of changes) {
+      const res = await postAfterRefund(order.id, lines).catch(() => null);
+      if (!res?.success) wrong.push(`${order.no}: ${res?.message ?? "ไม่ทราบผล กรุณาตรวจค่าล่าสุดก่อนลองใหม่"}`);
+    }
+    const res = await getBill2Round(String(data.round)).catch(() => null);
+    if (n === latest.current && res && "rows" in res) {
+      setData({ ...res, version: data.version });   // the old one: when another admin saved meanwhile, the next save here has to be refused
+      setPreview(null);
+      setEdits(old => ({ ...old }));
+    } else if (n === latest.current) wrong.push("โหลดค่าล่าสุดไม่สำเร็จ กรุณารีเฟรชหน้า");
+    setIsSaving(false);
+    return wrong.join(" · ");
+  };
+
   return {
     data, shown, isLoading, loadError, isSaving, reload: load,
     text, local, setLocal, setCells, linesOf, ships, split, unsplit, rewardsOf, reward, localBad, isWhole, invalid, missing, dirty,
     calculating: dirty && !invalid && !answered,
     calcFailed: dirty && answered && preview.state === null,
-    calculate, write,
+    calculate, write, refund,
   };
 }
