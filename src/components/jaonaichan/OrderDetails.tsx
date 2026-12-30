@@ -5,6 +5,7 @@ import { AlertModal } from "../ui/modal/AlertModal";
 import Badge, { BadgeColor } from "../ui/badge/Badge";
 import Button from "../ui/button/Button";
 import { Order, OrderBillState, OrderDetailResponse, OrderEditSaved, OrderExtraBill, OrderItem, OrderListRow, OrderSummaryBoxKind } from "../../interfaces/order.jaonaichan";
+import { BILL2_REASONS, type Bill2Reason } from "../../interfaces/bill2.jaonaichan";
 import { getBillSlipObjectUrl, getOrder, patchOrderShipping, reVerifySlip, reviewExtraBill } from "../../services/jaonaichan";
 import { baht } from "../../utils/baht";
 import { formatOrderNo } from "../../utils/orderNo";
@@ -153,7 +154,7 @@ function TrackingCard({ tracking }: { tracking: Array<{ carrier: string; number:
 }
 
 function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["bill2"] }) {
-  const upMap: Record<number, number> = bill2.unit_prices ?? {};
+  const upMap: Record<number, number> = bill2.unit_prices ?? {}, after = bill2.after?.lines;
   const csMap: Record<number, number> = bill2.china_shipping_by_product ?? {};
   const ifMap: Record<number, number> = bill2.import_fee_by_product ?? {};
   const esMap: Record<number, number> = bill2.extra_shipping_by_product ?? {};
@@ -203,6 +204,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
                     {name}
                     {from && <span className="block text-theme-xs font-normal text-success-700 dark:text-success-400">{from}</span>}
                     {line.ship < qty && <span className="block text-theme-xs font-normal text-gray-500 dark:text-gray-400">{[`ส่ง ${line.ship}`, line.hold && `🟠 ค้าง ${line.hold}`, line.refund && `🔴 คืนเงิน ${line.refund}`].filter(Boolean).join(" · ")}</span>}
+                    {after?.[id] && <span className="block text-theme-xs font-normal text-error-600">🔴 คืนเงินหลังจ่าย {after[id].refund} ชิ้น {baht(after[id].each * after[id].refund)} · {BILL2_REASONS[after[id].reason as Bill2Reason]}</span>}
                   </td>
                   <td className="px-3 py-3 text-center text-theme-sm text-gray-500 dark:text-gray-400">{qty}</td>
                   <td className="px-3 py-3 text-right text-theme-sm text-gray-500 dark:text-gray-400">
@@ -460,7 +462,7 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const editable = displayed.status !== "completed" && !isMerged;
   const merge = meta?.merge ?? null;
   const refundDone = Boolean(merge && merge.refund_due <= 0 && merge.refund_done_at);
-  const packable = (displayed.status === "paid-1" && !!displayed.is_rts) || displayed.status === "paid-2" || displayed.extra_pack === "pack";
+  const packable = !displayed.nothing_to_ship && ((displayed.status === "paid-1" && !!displayed.is_rts) || displayed.status === "paid-2" || displayed.extra_pack === "pack");
   const canCancel = Boolean(onCancelBill && meta?.can_cancel);
   const canRestore = Boolean(onRestoreBill && meta?.can_restore);
   const canEditFlow = Boolean(onEditSaved && meta && !isMerged);
@@ -697,6 +699,12 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
                   <div data-summary-box={meta.box.kind} className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 text-sm font-semibold ${box.cls}`}>
                     <span>{box.label}</span>
                     <span>{boxValue}</span>
+                  </div>
+                )}
+                {!!displayed.bill2?.after?.amount && (
+                  <div data-summary-box="after" className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 text-sm font-semibold ${REFUND_BOX}`}>
+                    <span>ต้องคืนเงินลูกค้า (คืนเงินหลังจ่ายบิลไทย)</span>
+                    <span>{baht(displayed.bill2.after.amount)}</span>
                   </div>
                 )}
                 {merge && merge.refund_due > 0 && (

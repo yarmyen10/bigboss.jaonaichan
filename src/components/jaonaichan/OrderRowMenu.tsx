@@ -8,7 +8,7 @@ import { formatOrderNo } from "../../utils/orderNo";
 
 const PACK_READY = new Set(["paid-2", "paid-1"]);
 const PACKED_STATUSES = new Set(["packed", "wait-tracking", "tracked", "wait-shipping", "shipped"]);
-const packable = (o: OrderListRow) => (PACK_READY.has(o.status) && (o.status !== "paid-1" || !!o.is_rts)) || PACKED_STATUSES.has(o.status);
+const packable = (o: OrderListRow) => !o.nothing_to_ship && ((PACK_READY.has(o.status) && (o.status !== "paid-1" || !!o.is_rts)) || PACKED_STATUSES.has(o.status));
 
 export interface OrderRowActions {
   onView: (o: OrderListRow) => void;

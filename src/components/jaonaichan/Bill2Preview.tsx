@@ -49,7 +49,7 @@ const prizesOf = (o: Bill2Order) => [
   ...(o.gifts ?? []).map(g => ({ name: g.reason, qty: g.qty, from: g.from, note: g.later ? "ฟรี · ส่งพร้อมของรอบหน้า" : "ฟรี" })),
   ...(isFree(o) ? [{ name: "ฟรีค่าส่งไทย", qty: 1, from: "", note: "ฟรี" }] : []),
 ];
-const marks = (o: Bill2Order) => `${has(o, "hold") ? "🟠" : ""}${has(o, "refund") ? "🔴" : ""}${prizesOf(o).length ? "🟣" : ""}`;
+const marks = (o: Bill2Order) => `${has(o, "hold") ? "🟠" : ""}${has(o, "refund") || o.afterAmount ? "🔴" : ""}${prizesOf(o).length ? "🟣" : ""}`;
 const Amount = ({ n }: { n: number }) => <span className={`shrink-0 tabular-nums ${n < 0 ? "text-error-600" : ""}`}>{n < 0 ? `คืน ${baht(-n)}` : baht(n)}</span>;
 
 function note(o: Bill2Order): string {
@@ -77,6 +77,7 @@ const Product = ({ line, part }: { line: Bill2Line; part: Bill2Part }) => (
       <p className="break-words font-medium text-gray-800 dark:text-white/90">{line.name}</p>
       {line.option && line.option !== "-" && <p className="break-words text-theme-xs text-gray-500 dark:text-gray-400">{line.option}</p>}
       {line.from && <p className="text-theme-xs text-gray-500 dark:text-gray-400">จากคำสั่งซื้อ {line.no}</p>}
+      {part === "ship" && !!line.after?.refund && <p className={`text-theme-xs font-semibold ${PART.refund.text}`}>🔴 คืนเงิน {baht(line.after.each * line.after.refund)} · {BILL2_REASONS[line.after.reason || "out"]} ×{line.after.refund}</p>}
     </div>
   </div>
 );

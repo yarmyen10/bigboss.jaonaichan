@@ -29,11 +29,11 @@ const isDone = (o: Order) => o.extra_pack === 'track' || (PACKED_STATUSES.has(o.
 // Statuses that belong in the pack queue
 const QUEUE_STATUSES = 'paid-1,paid-2,packed,wait-tracking';
 const isQueueable = (o: Order) => !!o.extra_pack || queuedByStatus(o);
-const queuedByStatus = (o: { status: string; is_rts?: boolean }) =>
+const queuedByStatus = (o: { status: string; is_rts?: boolean; nothing_to_ship?: boolean }) => !o.nothing_to_ship && (
     o.status === 'paid-2' ||
     (o.status === 'paid-1' && !!o.is_rts) ||
     o.status === 'packed' ||
-    o.status === 'wait-tracking';
+    o.status === 'wait-tracking');
 
 // confirm_pack refuses (HTTP 4xx, nothing written) with one of these codes — see Barcode_Pack_API::confirm_pack
 const CONFIRM_PACK_ERRORS: Record<string, string> = {
