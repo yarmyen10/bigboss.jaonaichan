@@ -309,6 +309,7 @@ export interface OrderRefundRow extends OrderRefund {
     name: string
     rts: boolean
     round: string | null
+    link?: string | null          // the customer's bill page, where he enters the account; null = the order has no customer to log in (absent on an older server)
 }
 
 /** The order drawer's summary line (business-rules §4): one coloured box */
