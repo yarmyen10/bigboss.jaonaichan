@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { MergeCustomer, MergeHistoryOrder } from "../../interfaces/order.jaonaichan";
-import { getMergeCandidates, getMergeHistory, type MergeFilter } from "../../services/jaonaichan";
+import type { MergeCustomer, MergeHistoryOrder, OrderRefundRow } from "../../interfaces/order.jaonaichan";
+import { getMergeCandidates, getMergeHistory, getRefunds, type MergeFilter } from "../../services/jaonaichan";
 
-// One search/date-driven read of a Merge Bills list. A newer search (or reload) wins: the late answer of an older one is dropped.
+// One search/date-driven read of a Merge Bills (or refund) list. A newer search (or reload) wins: the late answer of an older one is dropped.
 // enabled = false: nothing is asked; switching it on asks again.
-function useMergeQuery<R extends { count: number }>(fetcher: (f: MergeFilter) => Promise<R>, isValid: (res: R) => boolean, f: MergeFilter, enabled: boolean) {
+function useMergeQuery<R>(fetcher: (f: MergeFilter) => Promise<R>, isValid: (res: R) => boolean, f: MergeFilter, enabled: boolean) {
   const [data, setData] = useState<R | null>(null);
   const [isLoading, setIsLoading] = useState(enabled);
   const [loadError, setLoadError] = useState(false);
@@ -45,4 +45,10 @@ export function useMergeCandidates(f: MergeFilter) {
 export function useMergeHistory(f: MergeFilter, enabled: boolean) {
   const { data, ...rest } = useMergeQuery(getMergeHistory, res => Array.isArray(res?.orders) && typeof res.count === "number", f, enabled);
   return { orders: (data?.orders ?? []) as MergeHistoryOrder[], count: data?.count ?? null, ...rest };
+}
+
+// รอคืนเงิน (card #89): always loaded, the tab's number is the refunds not transferred yet. items = null until the first answer.
+export function useRefunds(f: MergeFilter) {
+  const { data, ...rest } = useMergeQuery(getRefunds, res => Array.isArray(res?.items), f, true);
+  return { items: (data?.items ?? null) as OrderRefundRow[] | null, ...rest };
 }

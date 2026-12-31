@@ -28,12 +28,14 @@ interface Props {
   toggleSort: (key: OrderSortKey) => void;
   onExport: () => void;
   exportDisabled: boolean;
+  /** the "รอคืนเงิน" tab: search and dates only */
+  datesOnly?: boolean;
 }
 
 // The Order Management toolbar below lg: search + กรอง (funnel icon) + Export on one line; dates and sort (the table's column headers are gone) open in a panel in the page flow.
-export default function OrderMobileToolbar({ search, dateType, setDateType, dateFrom, setDateFrom, dateTo, setDateTo, clearDates, sort, toggleSort, onExport, exportDisabled }: Props) {
+export default function OrderMobileToolbar({ search, dateType, setDateType, dateFrom, setDateFrom, dateTo, setDateTo, clearDates, sort, toggleSort, onExport, exportDisabled, datesOnly = false }: Props) {
   const [open, setOpen] = useState(false);
-  const active = (dateFrom || dateTo ? 1 : 0) + (sort.key !== "id" || sort.dir !== "desc" ? 1 : 0);
+  const active = (dateFrom || dateTo ? 1 : 0) + (!datesOnly && (sort.key !== "id" || sort.dir !== "desc") ? 1 : 0);
 
   return (
     <div className="border-b border-gray-100 p-4 dark:border-white/[0.05]">
@@ -51,7 +53,7 @@ export default function OrderMobileToolbar({ search, dateType, setDateType, date
           <FunnelIcon className="size-5" aria-hidden="true" />
           {active > 0 && <span data-filter-count aria-hidden="true" className="absolute -right-1 -top-1 inline-flex size-5 items-center justify-center rounded-full bg-brand-500 text-theme-xs font-medium text-white">{active}</span>}
         </button>
-        <button
+        {!datesOnly && <button
           type="button"
           aria-label="Export"
           title="Export"
@@ -60,7 +62,7 @@ export default function OrderMobileToolbar({ search, dateType, setDateType, date
           className="inline-flex size-10 shrink-0 items-center justify-center rounded-lg bg-white text-gray-700 ring-1 ring-inset ring-gray-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-gray-800 dark:text-gray-400 dark:ring-gray-700"
         >
           <DownloadIcon className="size-5" aria-hidden="true" />
-        </button>
+        </button>}
       </div>
 
       {open && (
@@ -80,7 +82,7 @@ export default function OrderMobileToolbar({ search, dateType, setDateType, date
           {(dateFrom || dateTo) && (
             <Button variant="outline" size="sm" className="col-span-2" aria-label="ล้างวันที่" onClick={clearDates}>✕ ล้างวันที่</Button>
           )}
-          <div className="col-span-2">
+          {!datesOnly && <div className="col-span-2">
             <Label htmlFor="order-m-sort">เรียงตาม</Label>
             <div className="flex gap-2">
               <div className="min-w-0 flex-1">
@@ -96,7 +98,7 @@ export default function OrderMobileToolbar({ search, dateType, setDateType, date
                 {sort.dir === "asc" ? "▲ น้อย→มาก" : "▼ มาก→น้อย"}
               </Button>
             </div>
-          </div>
+          </div>}
         </div>
       )}
     </div>

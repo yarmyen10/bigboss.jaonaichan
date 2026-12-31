@@ -23,7 +23,7 @@ const STATE: Record<Bill2Order["state"], [BadgeColor, string]> = {
 };
 const StateBadge = ({ order }: { order: Bill2Order }) => (
   <span className="flex flex-wrap gap-1">
-    <Badge size="sm" color={STATE[order.state][0]}>{STATE[order.state][1]}</Badge>
+    <Badge size="sm" color={STATE[order.state][0]}>{order.state === "packed" && order.amount < 0 ? "เริ่มแพ็คหรือโอนคืนแล้ว" : STATE[order.state][1]}</Badge>
     {order.extra !== null && <Badge size="sm" color="warning">เฉพาะของค้าง</Badge>}
   </span>
 );

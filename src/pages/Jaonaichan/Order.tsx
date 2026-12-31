@@ -11,6 +11,7 @@ import OrderListCards from "../../components/jaonaichan/OrderListCards";
 import OrderMobileToolbar from "../../components/jaonaichan/OrderMobileToolbar";
 import OrderBillDialog, { OrderBillAction, OrderBillTarget } from "../../components/jaonaichan/OrderBillDialog";
 import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
+import { baht } from "../../utils/baht";
 import { formatOrderNo } from "../../utils/orderNo";
 import DateField from "../../components/jaonaichan/DateField";
 import SmartSearchInput from "../../components/jaonaichan/SmartSearchInput";
@@ -29,10 +30,12 @@ import { useSpinner } from "../../hooks/useSpinner";
 import PageSpinner from "../../components/common/PageSpinner";
 import OrderDetails from "../../components/jaonaichan/OrderDetails";
 import { dmyToIso, PER_PAGE_OPTIONS, useOrderList } from "../../hooks/jaonaichan/useOrderList";
-import { useMergeCandidates, useMergeHistory } from "../../hooks/jaonaichan/useMergeCandidates";
+import { useMergeCandidates, useMergeHistory, useRefunds } from "../../hooks/jaonaichan/useMergeCandidates";
 import MergeBillsTab from "../../components/jaonaichan/MergeBillsTab";
 import UnmergeDialog, { UnmergeTarget } from "../../components/jaonaichan/UnmergeDialog";
 import RefundDoneDialog, { RefundTarget } from "../../components/jaonaichan/RefundDoneDialog";
+import RefundAccountDialog from "../../components/jaonaichan/RefundAccountDialog";
+import RefundsTab from "../../components/jaonaichan/RefundsTab";
 import { useOrderModals } from "../../hooks/jaonaichan/useOrderModals";
 
 const TABS: { value: OrderTab; label: string }[] = [
@@ -58,21 +61,24 @@ export default function Order() {
   const isLg = useMinWidth(1024); // Tailwind lg (ADR rule 10): from here the table + wide toolbar, below it cards + the compact toolbar
   const tabsRef = useRef<HTMLDivElement>(null);
   const { orders: rows, counts, pagination, reload } = list;
-  const [mergeTab, setMergeTab] = useState(false);
+  const [side, setSide] = useState<"refund" | "merge" | null>(null);   // the tabs that are not a filter of the order list
+  const mergeTab = side === "merge", refundTab = side === "refund";
   const mergeFilter = { q: list.q, dateType: list.dateType, from: dmyToIso(list.dateFrom), to: dmyToIso(list.dateTo) };   // the list's search + dates: every tab number follows them
   const merge = useMergeCandidates(mergeFilter);   // always loaded: the tab's number is the customer count
+  const refunds = useRefunds(mergeFilter);         // likewise: the tab's number is the refunds not transferred yet
   const mergeHistory = useMergeHistory(mergeFilter, mergeTab);   // รวมแล้ว: read only while the Merge Bills tab is open
   // the tab strip scrolls sideways on a phone: keep the active tab fully in view (on load and when it changes)
-  useEffect(() => { tabsRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ inline: "nearest", block: "nearest" }); }, [list.tab, mergeTab, spinning]);
+  useEffect(() => { tabsRef.current?.querySelector("[aria-selected=true]")?.scrollIntoView({ inline: "nearest", block: "nearest" }); }, [list.tab, side, spinning]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [toast, setToast] = useState("");
   const [exporting, setExporting] = useState(false);
-  const [exportFailed, setExportFailed] = useState(false);
+  const [failure, setFailure] = useState("");
   useEffect(() => { setSelected(new Set()); }, [rows]);
 
   const mergeReload = merge.reload;
   const historyReload = mergeHistory.reload;
-  const handleSaved = useCallback(() => { reload(); mergeReload(); historyReload(); }, [reload, mergeReload, historyReload]);
+  const refundsReload = refunds.reload;
+  const handleSaved = useCallback(() => { reload(); mergeReload(); historyReload(); refundsReload(); }, [reload, mergeReload, historyReload, refundsReload]);
 
   // ยกเลิกบิล / ↺ กู้คืนบิล (business-rules §5): one confirm dialog for the drawer and the table's "↺ กู้คืน" link
   const [billAction, setBillAction] = useState<{ action: OrderBillAction; target: OrderBillTarget } | null>(null);
@@ -84,7 +90,9 @@ export default function Order() {
   } });
   // Merge Bills (card #67): one confirm dialog for the main order's drawer; a merge or an unmerge reloads the list, the tab and the open drawer
   const [unmerge, setUnmerge] = useState<UnmergeTarget | null>(null);
+  // รอคืนเงิน (card #89): the two dialogs of the tab and of the drawer's refund boxes
   const [refundDone, setRefundDone] = useState<RefundTarget | null>(null);
+  const [refundAccount, setRefundAccount] = useState<RefundTarget | null>(null);
   const merged = (message: string) => { handleSaved(); setEditOnOpen(false); setDrawerReload(n => n + 1); setToast(message); };
   const openOrder = (id: number) => { getOrder(id).then((order: OrderIF) => { setEditOnOpen(false); handleViewMore(order); }).catch(() => {/* silent, like ?orderId= */}); };
   const billDone = (action: OrderBillAction, id: number) => {
@@ -141,7 +149,7 @@ export default function Order() {
       const n = await list.exportCsv();
       setToast(`Export ${n} ออเดอร์ (ตามตัวกรองปัจจุบัน)`);
     } catch {
-      setExportFailed(true);
+      setFailure("ส่งออกไม่สำเร็จ กรุณาลองใหม่");
     } finally {
       setExporting(false);
     }
@@ -181,17 +189,21 @@ export default function Order() {
         {/* the strip's line lives on the wrapper; the strip's -mb-px lets the active tab's underline cover it, and nothing inside the strip hangs out of it, so it never scrolls up/down */}
         <div className="border-b border-gray-200 dark:border-gray-800">
         <div ref={tabsRef} role="tablist" aria-label="Order Management" className="-mb-px flex gap-4 overflow-x-auto overflow-y-hidden overscroll-x-contain px-4 sm:gap-6 sm:px-6">
-          {[...TABS.map(t => ({ ...t, count: counts[t.value], active: !mergeTab && list.tab === t.value })), { value: "merge", label: "🔗 Merge Bills", count: merge.count, active: mergeTab }].map(t => (
+          {[
+            ...TABS.map(t => ({ ...t, count: counts[t.value], active: !side && list.tab === t.value })),
+            { value: "refund", label: "รอคืนเงิน", count: refunds.items && refunds.items.filter(i => i.state !== "done").length, active: refundTab },
+            { value: "merge", label: "🔗 Merge Bills", count: merge.count, active: mergeTab },
+          ].map(t => (
             <button
               key={t.value}
               type="button"
               role="tab"
               aria-selected={t.active}
-              onClick={() => { if (t.value === "merge") setMergeTab(true); else { setMergeTab(false); list.setTab(t.value as OrderTab); } }}
+              onClick={() => { if (t.value === "merge" || t.value === "refund") setSide(t.value); else { setSide(null); list.setTab(t.value as OrderTab); } }}
               className={`inline-flex items-center gap-2 whitespace-nowrap border-b-2 py-3 text-sm font-medium transition-colors ${t.active ? "border-brand-500 text-brand-500" : "border-transparent text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"}`}
             >
               {t.label}
-              {t.count !== null && <Badge size="sm" color={t.active ? "primary" : "light"}>{t.count}</Badge>}
+              {t.count !== null && (t.value === "refund" && t.count > 0 ? <Badge size="sm" variant="solid" color="error">{t.count}</Badge> : <Badge size="sm" color={t.active ? "primary" : "light"}>{t.count}</Badge>)}
             </button>
           ))}
         </div>
@@ -230,6 +242,7 @@ export default function Order() {
                 toggleSort={list.toggleSort}
                 onExport={() => void exportCsv()}
                 exportDisabled={exporting || pagination.total === 0}
+                datesOnly={refundTab}
               />
             ) : (
             <div className="flex flex-col gap-4 border-b border-gray-100 p-4 dark:border-white/[0.05] sm:p-6 xl:flex-row xl:items-start">
@@ -249,12 +262,25 @@ export default function Order() {
                   <Button variant="outline" size="sm" className="col-span-2 sm:col-auto" aria-label="ล้างวันที่" onClick={list.clearDates}>✕ ล้างวันที่</Button>
                 )}
               </div>
-              <Button variant="outline" size="sm" className="xl:shrink-0" startIcon={<DownloadIcon className="size-5 shrink-0" />} disabled={exporting || pagination.total === 0} onClick={() => void exportCsv()}>
+              {!refundTab && <Button variant="outline" size="sm" className="xl:shrink-0" startIcon={<DownloadIcon className="size-5 shrink-0" />} disabled={exporting || pagination.total === 0} onClick={() => void exportCsv()}>
                 Export
-              </Button>
+              </Button>}
             </div>
             )}
 
+            {refundTab ? (
+              <RefundsTab
+                items={refunds.items}
+                isLoading={refunds.isLoading}
+                loadError={refunds.loadError}
+                searching={list.q !== "" || mergeFilter.from !== "" || mergeFilter.to !== ""}
+                onRetry={refunds.reload}
+                onView={openOrder}
+                onAccount={setRefundAccount}
+                onTransfer={setRefundDone}
+                onCopied={ok => ok ? setToast("คัดลอกเลขบัญชีแล้ว") : setFailure("คัดลอกไม่สำเร็จ กรุณาเลือกเลขบัญชีแล้วคัดลอกเอง")}
+              />
+            ) : <>
             {selected.size > 0 && (
               <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 px-4 py-3 dark:border-white/[0.05] sm:px-6">
                 <span className="text-sm text-gray-600 dark:text-gray-300">เลือก {selected.size} ออเดอร์</span>
@@ -333,13 +359,14 @@ export default function Order() {
                 <Button variant="outline" size="sm" className="flex-1 sm:flex-none" disabled={list.page >= pagination.total_pages} onClick={() => list.setPage(list.page + 1)}>Next</Button>
               </div>
             </div>
+            </>}
           </>
         )}
       </section>
 
       {/* above the order drawer (z-99999), so a cancel / restore made in the drawer is confirmed where the admin is looking */}
       {toast && <div className="relative z-100000"><Toast message={toast} ms={toast.includes("LINE") ? 6000 : undefined} onHide={() => setToast("")} /></div>}
-      <AlertModal isOpen={exportFailed} onClose={() => setExportFailed(false)} variant="error" message="ส่งออกไม่สำเร็จ กรุณาลองใหม่" />
+      <AlertModal isOpen={failure !== ""} onClose={() => setFailure("")} variant="error" message={failure} />
 
       <OrderDetails
         order={viewOrder}
@@ -353,6 +380,7 @@ export default function Order() {
         onExtraReviewed={merged}
         onUnmerge={setUnmerge}
         onRefundDone={setRefundDone}
+        onRefundAccount={setRefundAccount}
         onOpenOrder={openOrder}
         reloadKey={drawerReload}
         editOnOpen={editOnOpen}
@@ -368,8 +396,16 @@ export default function Order() {
         target={refundDone}
         onClose={() => setRefundDone(null)}
         onStale={() => { handleSaved(); setDrawerReload(n => n + 1); }}
-        onDone={() => { setRefundDone(null); merged("บันทึกการโอนคืนแล้ว"); }}
+        onDone={() => { setRefundDone(null); merged(`บันทึกแล้ว · โอนคืน ${refundDone?.username ?? ""} ${baht(refundDone?.refund.amount ?? 0)}`); }}
       />
+      {refundAccount && (
+        <RefundAccountDialog
+          target={refundAccount}
+          onClose={() => setRefundAccount(null)}
+          onStale={() => { handleSaved(); setDrawerReload(n => n + 1); }}
+          onDone={() => { setRefundAccount(null); merged("บันทึกบัญชีแล้ว · รอโอนคืน"); }}
+        />
+      )}
       <OrderBillDialog
         action={billAction?.action ?? null}
         target={billAction?.target ?? null}

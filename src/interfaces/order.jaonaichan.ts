@@ -219,6 +219,7 @@ export interface OrderListMeta {
     status_before_cancel: string | null // raw status a restore goes back to (only when can_restore)
     merge?: OrderMergeInfo | null // main order of a merge (Merge Bills, card #67), else null
     merged_into?: { id: number; no: string } | null // this order was merged into that one (status "merged")
+    refund?: { amount: number; state: 'bank' | 'ready' } | null // what the shop still has to transfer back; bank = no account to send it to yet
     can_edit: boolean             // Edit Bill (business-rules §5A), decided by the server (POST /orders/{id}/edit-bill checks again)
     edit_block_reason: string | null // why not, for the disabled "✎ Edit Bill"
     edited: boolean               // the "✎ แก้ไขแล้ว" badge
@@ -289,6 +290,27 @@ export interface OrderExtraBill {
     slip: boolean
 }
 
+/** Money the shop owes the customer, or has transferred (Refunds_API, card #89): detail.refunds and the "รอคืนเงิน" tab */
+export interface OrderRefund {
+    key: string                   // "bill2:0": what it comes from + how many transfers of that came before; sent back when it is recorded
+    state: 'bank' | 'ready' | 'done' // no account yet · ready to transfer · transferred
+    amount: number
+    cause: string
+    account: { bank: string; no: string | null; name: string; version: string } | null // digits only (null = cannot be read any more); a transferred one keeps the account it went to
+    by: string                    // who recorded the transfer
+    at: string | null             // when, site time
+}
+
+/** GET /orders/refunds */
+export interface OrderRefundRow extends OrderRefund {
+    order_id: number
+    no: string
+    username: string
+    name: string
+    rts: boolean
+    round: string | null
+}
+
 /** The order drawer's summary line (business-rules §4): one coloured box */
 export type OrderSummaryBoxKind = 'due' | 'verify' | 'paid' | 'draft' | 'wait-bill2' | 'cancelled' | 'refund'
 
@@ -312,6 +334,7 @@ export interface OrderDetailMeta {
     paid_amount: number
     outstanding: number
     box: { kind: OrderSummaryBoxKind; amount: number | null }
+    refunds?: OrderRefund[]       // absent on an older server
     history: OrderHistoryEntry[]  // newest first
     bill_lines?: OrderBillLine[]
     extras?: OrderExtraBill[]

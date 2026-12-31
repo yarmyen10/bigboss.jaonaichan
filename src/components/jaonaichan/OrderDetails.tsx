@@ -15,7 +15,7 @@ import { getOrderStatusDisplay } from "../../config/orderStatus.jaonaichan";
 import { OrderBillTarget, RED_BUTTON } from "./OrderBillDialog";
 import OrderBillEditor from "./OrderBillEditor";
 import { UnmergeTarget } from "./UnmergeDialog";
-import { RefundTarget } from "./RefundDoneDialog";
+import { REFUND_LIGHT, REFUND_PRIMARY, RefundTarget } from "./RefundDoneDialog";
 import { FROM_ROW, FromChip, MERGE_CHIP } from "./MergeChips";
 import { CloseIcon, PencilIcon } from "../../icons";
 
@@ -38,8 +38,9 @@ interface OrderDetailsProps {
   // Merge Bills (card #67): "ยกเลิกการรวม" on the main order (the page opens its confirm dialog) and the link from a merged order to its main order
   onUnmerge?: (t: UnmergeTarget) => void;
   onOpenOrder?: (id: number) => void;
-  // "บันทึกว่าโอนคืนแล้ว" on the refund note (round 4): the page opens its confirm dialog
+  // the refund boxes (card #89): "โอนคืนแล้ว" and "กรอกบัญชีแทน" / "แก้ไข", the page opens its dialogs; without them the boxes have no buttons
   onRefundDone?: (t: RefundTarget) => void;
+  onRefundAccount?: (t: RefundTarget) => void;
   // Edit Bill (business-rules §5A): the "✎ Edit" button + edit mode exist only when the page passes onEditSaved
   onEditSaved?: (o: OrderEditSaved) => void;
   editOnOpen?: boolean; // open straight in edit mode (the table's ⋯ "✎ Edit Bill"), when the server allows it
@@ -59,7 +60,7 @@ function parseAddressLines(raw: string): string[] {
 }
 
 /** "2031-03-12 10:05:00" → "12/03/2031 10:05" (business-rules §3: the detail shows DD/MM/YYYY HH:mm, as the shop's clock wrote it) */
-const fmtDateTime = (s?: string | null): string => {
+export const fmtDateTime = (s?: string | null): string => {
   const m = s?.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
   return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}:${m[5]}` : "—";
 };
@@ -269,7 +270,7 @@ function Bill2ItemsTable({ items, bill2 }: { items: OrderItem[]; bill2: Order["b
 
 // The order drawer (business-rules §4): right side on tablet/desktop, full screen on a phone. Money, the summary box,
 // "ลูกค้าเห็น" and the history come from the server (GET /orders/{id} detail{}) — the same helper as the list.
-export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onExtraReviewed, onCancelBill, onRestoreBill, reloadKey = 0, onUnmerge, onOpenOrder, onRefundDone, onEditSaved, editOnOpen = false }: OrderDetailsProps) {
+export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpdateStatus, onPack, onExtraReviewed, onCancelBill, onRestoreBill, reloadKey = 0, onUnmerge, onOpenOrder, onRefundDone, onRefundAccount, onEditSaved, editOnOpen = false }: OrderDetailsProps) {
   const [loaded, setDetail] = useState<OrderDetailResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -462,7 +463,8 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
   const isMerged = displayed.status === "merged";   // its items and bills are on the main order: nothing here can be paid, edited, cancelled, packed or moved
   const editable = displayed.status !== "completed" && !isMerged;
   const merge = meta?.merge ?? null;
-  const refundDone = Boolean(merge && merge.refund_due <= 0 && merge.refund_done_at);
+  const refunds = meta?.refunds ?? [];
+  const toRefund = Math.round(refunds.reduce((s, r) => s + (r.state === "done" ? 0 : r.amount * 100), 0)) / 100;
   const packable = !displayed.nothing_to_ship && ((displayed.status === "paid-1" && !!displayed.is_rts) || displayed.status === "paid-2" || displayed.extra_pack === "pack");
   const canCancel = Boolean(onCancelBill && meta?.can_cancel);
   const canRestore = Boolean(onRestoreBill && meta?.can_restore);
@@ -503,8 +505,9 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
     <p className="py-4 text-center text-sm text-gray-400">{loading ? "กำลังโหลด…" : "—"}</p>
   );
 
-  const box = meta ? SUMMARY_BOX[meta.box.kind] : null;
-  const boxValue = !meta ? "" : meta.box.kind === "wait-bill2" ? "รอออก Bill 2" : meta.box.kind === "cancelled" ? "—" : baht(meta.box.amount ?? 0);
+  const summary = meta?.box.kind === "refund" && toRefund > 0 ? { kind: "paid" as const, amount: 0 } : meta?.box;   // the customer owes nothing; what the shop owes has its own red box
+  const box = summary ? SUMMARY_BOX[summary.kind] : null;
+  const boxValue = !summary ? "" : summary.kind === "wait-bill2" ? "รอออก Bill 2" : summary.kind === "cancelled" ? "—" : baht(summary.amount ?? 0);
 
   return (
     <div className="fixed inset-0 z-99999 flex justify-end">
@@ -549,14 +552,23 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
               <button type="button" onClick={() => onOpenOrder?.(meta.merged_into!.id)} className="inline-flex h-10 items-center font-medium text-brand-500 hover:text-brand-600 dark:text-brand-400">รวมเข้ากับ {meta.merged_into.no}</button>
             </div>
           )}
-          {merge && (merge.refund_due > 0 || refundDone) && (
-            <div data-refund-state={refundDone ? "done" : "due"} className={`flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm ${refundDone ? "border-success-200 bg-success-50 text-success-800 dark:border-success-500/30 dark:bg-success-500/15 dark:text-success-400" : "border-warning-200 bg-warning-50 text-warning-800 dark:border-warning-500/30 dark:bg-warning-500/15 dark:text-warning-400"}`}>
-              <p data-refund-note className="min-w-0 flex-1">
-                {refundDone ? "✓ โอนคืนลูกค้าแล้ว" : "ต้องโอนคืนลูกค้า"} <b>{baht(refundDone ? merge.refund : merge.refund_due)}</b> (ค่าส่งที่จ่ายเกินจากการรวมบิล)
-              </p>
-              {!refundDone && onRefundDone && <Button variant="outline" size="sm" className="w-full sm:w-auto" onClick={() => onRefundDone({ id: displayed.id, username: displayed.customer.username ?? "", amount: merge.refund_due })}>บันทึกว่าโอนคืนแล้ว</Button>}
-            </div>
-          )}
+          {refunds.map(r => {
+            const target = { id: displayed.id, username: displayed.customer.username ?? "", refund: r };
+            return (
+              <div key={r.key} data-refund-state={r.state} className={`space-y-1 rounded-lg px-3 py-2.5 text-theme-xs ${r.state === "done" ? "bg-success-50 text-success-800 dark:bg-success-500/15 dark:text-success-400" : "bg-warning-50 text-warning-800 dark:bg-warning-500/15 dark:text-warning-400"}`}>
+                <div className="flex items-center gap-2.5">
+                  <p data-refund-note className="min-w-0 flex-1">{r.state === "done" ? "✓ โอนคืนลูกค้าแล้ว" : r.state === "ready" ? "รอโอนคืนลูกค้า" : "รอลูกค้าแจ้งเลขบัญชี"} <b>{baht(r.amount)}</b> · {r.cause}</p>
+                  {r.state === "ready" && onRefundDone && <button type="button" className={REFUND_PRIMARY} onClick={() => onRefundDone(target)}>โอนคืนแล้ว</button>}
+                  {r.state === "bank" && onRefundAccount && <button type="button" className={`${REFUND_LIGHT} border-gray-200 bg-white text-gray-800 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-300`} onClick={() => onRefundAccount(target)}>กรอกบัญชีแทน</button>}
+                </div>
+                {r.account && (
+                  <p data-refund-account className="break-words"><b>{r.account.no ?? "—"}</b> · {r.account.bank} · {r.account.name}{" "}
+                    {r.state === "ready" && onRefundAccount && <button type="button" aria-label="แก้ไขบัญชีรับเงินคืน" className="h-10 px-1 text-brand-500 underline lg:h-auto dark:text-brand-400" onClick={() => onRefundAccount(target)}>แก้ไข</button>}
+                  </p>
+                )}
+              </div>
+            );
+          })}
           <Section title="CUSTOMER">
             <dl className="grid grid-cols-3 gap-x-4 gap-y-2 rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-700">
               {([
@@ -697,21 +709,15 @@ export default function OrderDetails({ order, isOpen, onClose, onInvoice, onUpda
                   <div className="flex justify-between gap-4"><dt className="text-gray-500 dark:text-gray-400">จ่ายแล้ว</dt><dd className="font-semibold text-gray-800 dark:text-white/90">{baht(meta.paid_amount)}</dd></div>
                 </dl>
                 {box && (
-                  <div data-summary-box={meta.box.kind} className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 text-sm font-semibold ${box.cls}`}>
+                  <div data-summary-box={summary?.kind} className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 text-sm font-semibold ${box.cls}`}>
                     <span>{box.label}</span>
                     <span>{boxValue}</span>
                   </div>
                 )}
-                {!!displayed.bill2?.after?.amount && (
-                  <div data-summary-box="after" className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 text-sm font-semibold ${REFUND_BOX}`}>
-                    <span>ต้องคืนเงินลูกค้า (คืนเงินหลังจ่ายบิลไทย)</span>
-                    <span>{baht(displayed.bill2.after.amount)}</span>
-                  </div>
-                )}
-                {merge && merge.refund_due > 0 && (
+                {toRefund > 0 && (
                   <div data-summary-box="refund" className={`flex items-center justify-between gap-4 rounded-lg border px-4 py-3 text-sm font-semibold ${REFUND_BOX}`}>
                     <span>ต้องโอนคืนลูกค้า</span>
-                    <span>{baht(merge.refund_due)}</span>
+                    <span>{baht(toRefund)}</span>
                   </div>
                 )}
               </div>
