@@ -177,7 +177,7 @@ export default function MergeConfirmDialog({ customer, ids, initial, onClose, on
               </div>
 
               {preview.result === "collect" && <p className="rounded-lg bg-gray-100 px-4 py-3 text-theme-sm text-gray-600 dark:bg-white/5 dark:text-gray-400">ลูกค้าจ่ายผ่านหน้าบิลเดิม (QR เดิม) · แอดมินส่งลิงก์บิลทาง LINE · Pack ได้เมื่อจ่ายครบ</p>}
-              {preview.result === "refund" && <p className="rounded-lg bg-gray-100 px-4 py-3 text-theme-sm text-gray-600 dark:bg-white/5 dark:text-gray-400">แอดมินโอนคืนเอง แล้วกด "บันทึกว่าโอนคืนแล้ว" ในออเดอร์</p>}
+              {preview.result === "refund" && <p className="rounded-lg bg-gray-100 px-4 py-3 text-theme-sm text-gray-600 dark:bg-white/5 dark:text-gray-400">แอดมินโอนคืนเอง แล้วกด "โอนคืนแล้ว" ในแท็บรอคืนเงิน</p>}
             </>
           )}
         </ModalBody>

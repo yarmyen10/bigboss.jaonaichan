@@ -8,9 +8,9 @@ export const MergeChip = ({ size, className = "" }: { size: number; className?: 
   <span data-merge-chip className={`inline-flex items-center ${MERGE_CHIP} ${className}`}>🔗 รวม {size} ออเดอร์</span>
 );
 
-/** "รอโอนคืน ฿x" on the main order of a merge while a refund is still to be paid back (prototype .chip.c-bad) */
-export const RefundChip = ({ amount }: { amount: number }) => (
-  <span data-refund-chip className="inline-flex items-center rounded-full bg-error-50 px-2 py-0.5 text-theme-xs font-medium whitespace-nowrap text-error-700 dark:bg-error-500/15 dark:text-error-400">รอโอนคืน ฿{amount.toLocaleString()}</span>
+/** "รอโอนคืน ฿x" / "รอเลขบัญชี ฿x" while the shop still has to pay the customer back (prototype .chip.c-bad) */
+export const RefundChip = ({ amount, state }: { amount: number; state: "bank" | "ready" }) => (
+  <span data-refund-chip className="inline-flex items-center rounded-full bg-error-50 px-2 py-0.5 text-theme-xs font-medium whitespace-nowrap text-error-700 dark:bg-error-500/15 dark:text-error-400">{state === "ready" ? "รอโอนคืน" : "รอเลขบัญชี"} ฿{amount.toLocaleString()}</span>
 );
 
 /** "→ ORD-…" on a merged order's row: opens the main order. */

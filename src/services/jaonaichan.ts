@@ -1,5 +1,5 @@
 import { apiFetch, apiRequest } from "../api/client";
-import { MergeCandidatesResponse, MergeFailure, MergeHistoryResponse, MergePreview, MergeWriteResult, OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderEditDryRun, OrderEditFailure, OrderEditProduct, OrderEditRequest, OrderEditSaved, OrderExportResponse, OrderListResponse, OrderManagementResponse, OrderStockWarning, OrderSortDir, OrderSortKey, OrderTab } from "../interfaces/order.jaonaichan";
+import { MergeCandidatesResponse, MergeFailure, MergeHistoryResponse, MergePreview, MergeWriteResult, OrderBillActionResponse, OrderDateType, OrderDetailResponse, OrderEditDryRun, OrderEditFailure, OrderEditProduct, OrderEditRequest, OrderEditSaved, OrderExportResponse, OrderListResponse, OrderManagementResponse, OrderRefund, OrderRefundRow, OrderStockWarning, OrderSortDir, OrderSortKey, OrderTab } from "../interfaces/order.jaonaichan";
 import type { DashboardStats } from '../interfaces/dashboard.jaonaichan';
 import { PatchProfilePayload, PatchProfileResponse, UserProfile } from "../interfaces/profile.jaonaichan";
 import type { InvoiceLineItem } from "../interfaces/invoice.jaonaichan";
@@ -172,7 +172,7 @@ export async function postMergePreview(orderIds: number[], targetId?: number): P
 
 const MERGE_WRITE_TIMEOUT_MS = 60_000;
 
-// POST /merge, /merge/{id}/unmerge and /orders/{id}/refund-done: apiRequest hands back any JSON body, so the body decides (an order = done · { code, message } = the server refused, nothing written).
+// POST /merge, /merge/{id}/unmerge and the two refund writes: apiRequest hands back any JSON body, so the body decides (an order = done · { code, message } = the server refused, nothing written).
 // A network error, a timeout or a body that is not JSON (a gateway page) means the result is unknown — the caller must not say "failed".
 async function writeMerge(endpoint: string, body?: object): Promise<MergeWriteResult> {
     try {
@@ -193,9 +193,19 @@ export function postUnmerge(mainOrderId: number): Promise<MergeWriteResult> {
     return writeMerge(`/jaonaichan/v1/merge/${mainOrderId}/unmerge`);
 }
 
-/** The admin transferred the refund of this main order back to the customer. amount = what the screen showed; the server writes nothing when it is not the amount due now. */
-export function postRefundDone(orderId: number, amount: number): Promise<MergeWriteResult> {
-    return writeMerge(`/jaonaichan/v1/orders/${orderId}/refund-done`, { amount });
+/** The "รอคืนเงิน" tab (card #89): what the shop owes and what it has transferred, for the list's search and dates. */
+export async function getRefunds(f: MergeFilter): Promise<{ items: OrderRefundRow[] }> {
+    return apiRequest(`/jaonaichan/v1/orders/refunds?${mergeQuery(f)}`);
+}
+
+/** The account the customer gets the refund on. */
+export function postRefundAccount(orderId: number, account: { bank: string; no: string; name: string }): Promise<MergeWriteResult> {
+    return writeMerge(`/jaonaichan/v1/orders/${orderId}/refund-account`, account);
+}
+
+/** The admin transferred this refund. The server writes nothing when the refund, its amount or the account is not what the screen showed. */
+export function postRefundTransfer(orderId: number, { key, amount, account }: OrderRefund): Promise<MergeWriteResult> {
+    return writeMerge(`/jaonaichan/v1/orders/${orderId}/refund-transfer`, { key, amount, version: account?.version });
 }
 
 /** Edit Bill (business-rules §5A). dry_run → what would change; else the saved order. A refusal is { success: false, code, message } (400 / 409). */

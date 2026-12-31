@@ -164,7 +164,7 @@ export default function Bill2SplitDialog({ row, lines, onSave, onRefund, onClose
                         <p className="break-words text-theme-xs text-gray-500 dark:text-gray-400">{[optionOf(l), l.no].filter(Boolean).join(" · ")}{l.no !== l.order.no && ` → บิล 2 ของ ${l.order.no}`}</p>
                         {l.stale && <p className="text-theme-xs text-error-600">จำนวนที่สั่งเปลี่ยนแล้ว กรุณาจัดใหม่</p>}
                         {!!l.paid && <Badge size="sm" color="success">เก็บค่าส่งแล้ว{l.paid < l.qty && ` ×${l.paid}`}</Badge>}
-                        {isPaid(l) ? <Badge size="sm" color="primary">{l.order.state === "packed" ? "เริ่มแพ็คแล้ว" : "จ่ายบิลไทยแล้ว"}</Badge> : l.locked && <p className="text-theme-xs text-gray-500 dark:text-gray-400">จ่ายแล้ว / ออกบิลแล้ว แก้ไม่ได้</p>}
+                        {isPaid(l) ? <Badge size="sm" color="primary">{l.order.state !== "packed" ? "จ่ายบิลไทยแล้ว" : l.order.amount < 0 ? "เริ่มแพ็คหรือโอนคืนแล้ว" : "เริ่มแพ็คแล้ว"}</Badge> : l.locked && <p className="text-theme-xs text-gray-500 dark:text-gray-400">จ่ายแล้ว / ออกบิลแล้ว แก้ไม่ได้</p>}
                       </td>
                       {wide && <td className={`${TD} whitespace-nowrap text-theme-xs text-gray-500 dark:text-gray-400`}>{new Date(l.paidAt).toLocaleString("en-GB", { timeZone: "Asia/Bangkok", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "")}</td>}
                       <td className={`${TD} text-end tabular-nums`}>{l.qty}</td>
