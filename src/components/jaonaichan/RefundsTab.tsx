@@ -17,17 +17,25 @@ const SUB = "text-theme-xs text-gray-400";   // prototype .dt
 const LIGHT = "border-brand-100 bg-white text-brand-500 hover:bg-brand-50 dark:border-brand-800 dark:bg-gray-800 dark:text-brand-400";
 const COPIED = "border-success-200 bg-success-50 text-success-700 dark:border-success-500/30 dark:bg-success-500/15 dark:text-success-400";
 
-function CopyNumber({ no, onCopied }: { no: string; onCopied: (ok: boolean) => void }) {
+// what the page says after a copy: [done, failed]
+const NUMBER = ["คัดลอกเลขบัญชีแล้ว", "คัดลอกไม่สำเร็จ กรุณาเลือกเลขบัญชีแล้วคัดลอกเอง"], MESSAGE = ["คัดลอกข้อความพร้อมลิงก์แล้ว วางใน LINE ได้เลย", "คัดลอกข้อความไม่สำเร็จ กรุณาลองใหม่"];
+
+// to paste into LINE: nothing is sent from here
+const messageOf = (i: OrderRefundRow) => `สวัสดีค่ะ คุณ${i.name || i.username} 🐾
+ออเดอร์ ${i.no} มียอดคืนเงิน ${baht(i.amount)}
+รบกวนแจ้งบัญชีรับเงินคืนที่ลิงก์นี้นะคะ ${i.link}`;
+
+function CopyButton({ text, says, label, children, onCopied }: { text: string; says: string[]; label: string; children: string; onCopied: Props["onCopied"] }) {
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const t = setTimeout(() => setCopied(false), 1800);
     return () => clearTimeout(t);
   }, [copied]);
-  const copy = () => navigator.clipboard.writeText(no).then(() => { setCopied(true); onCopied(true); }, () => onCopied(false));
+  const copy = () => navigator.clipboard.writeText(text).then(() => { setCopied(true); onCopied(true, says[0]); }, () => onCopied(false, says[1]));
   return (
-    <button type="button" aria-label={`คัดลอกเลขบัญชี ${no}`} onClick={() => void copy()} className={`${REFUND_LIGHT} ${copied ? COPIED : LIGHT}`}>
-      {copied ? "✓ คัดลอกแล้ว" : <><CopyIcon className="size-4 -scale-y-100" aria-hidden="true" />คัดลอก</>}
+    <button type="button" aria-label={label} onClick={() => void copy()} className={`${REFUND_LIGHT} ${copied ? COPIED : LIGHT}`}>
+      {copied ? "✓ คัดลอกแล้ว" : <><CopyIcon className="size-4 -scale-y-100" aria-hidden="true" />{children}</>}
     </button>
   );
 }
@@ -41,7 +49,7 @@ interface Props {
   onView: (orderId: number) => void;  // opens the order drawer
   onAccount: (t: RefundTarget) => void;
   onTransfer: (t: RefundTarget) => void;
-  onCopied: (ok: boolean) => void;
+  onCopied: (ok: boolean, message: string) => void;
 }
 
 // The "รอคืนเงิน" tab (card #89, business-rules §8): what the shop owes its customers, and what an admin has transferred.
@@ -61,7 +69,7 @@ export default function RefundsTab({ items, isLoading, loadError, searching, onR
         <p data-refund-no className="font-semibold text-gray-800 dark:text-white/90">{i.account.no ?? "—"}</p>
         <p className={`break-words ${SUB}`}>{i.account.bank} · {i.account.name}</p>
       </div>
-      {i.account.no && <CopyNumber no={i.account.no} onCopied={onCopied} />}
+      {i.account.no && <CopyButton text={i.account.no} says={NUMBER} label={`คัดลอกเลขบัญชี ${i.account.no}`} onCopied={onCopied}>คัดลอก</CopyButton>}
     </div>
   ) : i.state === "done" ? "—" : <span className="font-semibold text-warning-700 dark:text-warning-400">รอลูกค้าแจ้งเลขบัญชี</span>;
   const action = (i: OrderRefundRow) => {
@@ -69,7 +77,12 @@ export default function RefundsTab({ items, isLoading, loadError, searching, onR
     if (i.state === "done") return <span className={SUB}>{fmtDateTime(i.at)}{i.by && ` · ${i.by}`}</span>;
     return i.state === "ready"
       ? <button type="button" aria-label={`โอนคืนแล้ว ${i.no}`} className={REFUND_PRIMARY} onClick={() => onTransfer(target)}>โอนคืนแล้ว</button>
-      : <button type="button" aria-label={`กรอกบัญชีแทน ${i.no}`} className={`${REFUND_LIGHT} ${LIGHT}`} onClick={() => onAccount(target)}>กรอกแทน</button>;
+      : (
+        <div className="flex justify-end gap-2">
+          {i.link && <CopyButton text={messageOf(i)} says={MESSAGE} label={`คัดลอกข้อความและลิงก์ ${i.no}`} onCopied={onCopied}>ข้อความ + ลิงก์</CopyButton>}
+          <button type="button" aria-label={`กรอกบัญชีแทน ${i.no}`} className={`${REFUND_LIGHT} ${LIGHT}`} onClick={() => onAccount(target)}>กรอกแทน</button>
+        </div>
+      );
   };
 
   return (

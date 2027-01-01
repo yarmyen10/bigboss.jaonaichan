@@ -278,7 +278,7 @@ export default function Order() {
                 onView={openOrder}
                 onAccount={setRefundAccount}
                 onTransfer={setRefundDone}
-                onCopied={ok => ok ? setToast("คัดลอกเลขบัญชีแล้ว") : setFailure("คัดลอกไม่สำเร็จ กรุณาเลือกเลขบัญชีแล้วคัดลอกเอง")}
+                onCopied={(ok, message) => (ok ? setToast : setFailure)(message)}
               />
             ) : <>
             {selected.size > 0 && (

@@ -117,7 +117,8 @@ export default function Bill2UnitPrices() {
   const recallable = orders.filter(o => o.canRecall);
   const billed = orders.filter(o => o.state !== "new" || !o.block);
   const pays = (list: Bill2Order[]) => list.filter(o => o.amount > 0), owed = (list: Bill2Order[]) => list.filter(o => o.amount < 0);
-  const late = orders.filter(o => o.afterAmount), toReturn = sum(late.map(o => ({ ...o, amount: o.afterAmount! }))) - sum(owed(billed));   // late = pieces refunded after the bill was paid
+  // what the shop still owes: bills below 0 and pieces refunded after the bill was paid, less what it has transferred
+  const owing = billed.map(o => ({ ...o, amount: Math.round(((o.afterAmount ?? 0) - Math.min(0, o.amount) - (o.returned ?? 0)) * 100) / 100 })).filter(o => o.amount > 0), toReturn = sum(owing);
   const belowZero = owed(due).filter(o => o.discount);
   const over = nowRows.filter(r => r.po.some(p => p.over > 0));
   const roundName = data?.rounds.find(r => r.id === data.round)?.name ?? "";
@@ -393,7 +394,7 @@ export default function Bill2UnitPrices() {
         {allRows.length > 0 && (
           <section aria-label="สรุปและเผยแพร่" className="sticky bottom-0 z-10 flex flex-col gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-lg dark:border-gray-800 dark:bg-gray-900 sm:flex-row sm:items-center sm:px-6">
             <div className="min-w-0 sm:flex-1">
-              <p className="text-theme-sm text-gray-500 dark:text-gray-400"><b className="text-lg tabular-nums text-gray-800 dark:text-white/90">{baht(sum(pays(billed)))}</b> เก็บจากบิล 2 รวม {billed.length} ออเดอร์{toReturn > 0 && <> · <span className="text-error-600">ต้องคืนเงิน {baht(toReturn)} ({people([...owed(billed), ...late])} คน)</span></>}</p>
+              <p className="text-theme-sm text-gray-500 dark:text-gray-400"><b className="text-lg tabular-nums text-gray-800 dark:text-white/90">{baht(sum(pays(billed)))}</b> เก็บจากบิล 2 รวม {billed.length} ออเดอร์{toReturn > 0 && <> · <span className="text-error-600">ต้องคืนเงิน {baht(toReturn)} ({people(owing)} คน)</span></>}</p>
               <p aria-live="polite" className={`text-theme-xs ${invalid || missing.length || b.calcFailed ? "text-error-600" : dirty ? "text-warning-600 dark:text-orange-400" : "text-gray-500 dark:text-gray-400"}`}>{progress}</p>
             </div>
             <div className="grid grid-cols-2 gap-3 sm:flex">

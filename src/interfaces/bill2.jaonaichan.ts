@@ -121,6 +121,8 @@ export interface Bill2Order extends Record<Bill2Field, number> {
   canRefund?: boolean;
   /** what the shop owes for pieces refunded after it was paid, not in amount */
   afterAmount?: number;
+  /** what of both, amount below 0 and afterAmount, was transferred to the customer already (absent on an older server) */
+  returned?: number;
   /** what the customer sees now, null = nothing */
   customerAmount: number | null;
   lines: Bill2Line[];
