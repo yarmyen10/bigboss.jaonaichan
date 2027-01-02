@@ -27,7 +27,7 @@ export const STATUS_PROGRESS_COLOR: Record<BadgeColor, string> = {
 export const STATUS_PROGRESS: Record<string, number> = {
   "waiting-transfer": 5,
   "pending-payment-1": 15, "wait-verify-1": 25, "paid-1": 40,
-  "pending-payment-2": 50, "wait-verify-2": 55, "paid-2": 60,
+  "pending-payment-2": 50, "wait-verify-2": 55, "paid-2": 60, "pending-refund": 80,
   "packed": 70, "wait-tracking": 75, "tracked": 91, "wait-shipping": 93, "shipped": 97, "completed": 100,
 };
 
@@ -47,6 +47,7 @@ export const ORDER_STATUS_DETAILS: Record<string, OrderStatusDetail> = {
   "wait-verify-2":       { color: "warning", text: "Waiting for Verification 2" },
   "paid-1":              { color: "primary", text: "Paid 1" },
   "paid-2":              { color: "emerald", text: "Paid 2" },
+  "pending-refund":      { color: "error",   text: "Pending Refund" },
   "packed":              { color: "success", text: "Packed" },
   "wait-tracking":       { color: "amber",   text: "Waiting for Tracking" },
   "tracked":             { color: "primary", text: "Tracked" },
@@ -63,6 +64,7 @@ export const STATUS_DISPLAY_GROUPS: Record<string, OrderStatusDetail> = {
   "pending-th-invoice": { color: "light",   text: "Pending TH Invoice (Draft)" },
   "pending-th-payment": { color: "warning", text: "Pending TH Payment" },
   "ready-to-ship":      { color: "primary", text: "Ready to Ship" },
+  "pending-refund":     { color: "error",   text: "Pending Refund" },   // nothing to ship or hold, a refund waits: only the server sets it (card #89)
   "shipped":            { color: "success", text: "Shipped" },
   "completed":          { color: "success", text: "Completed" },
   "cancelled":          { color: "light",   text: "Cancelled" },
